@@ -1,0 +1,14 @@
+{
+  "appId": "com.neemashop.app",
+  "appName": "Neema Shop",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
+

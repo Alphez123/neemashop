@@ -1,0 +1,39 @@
+# Python & PyInstaller builds
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+
+# Databases & sensitive local runtime data (kept local for privacy & safety)
+*.db
+*.db.*
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/receipts/
+data/sync_settings.json
+data/crash_report.log
+
+# Backups, Archives & Packaged Binaries
+*.bak
+*.bak_*
+*.backup_*
+*.apk
+*.aab
+*.zip
+
+# Node / Mobile Dependencies & Build Outputs
+node_modules/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+
+# Temporary Scratch & Editor Files
+scratch/
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,7 @@
+{
+  "server_url": "C:\\Users\\alpha\\my-projects\\neema-shop",
+  "sync_token": "neema_secret_token_789",
+  "auto_sync": true,
+  "sync_interval_minutes": 5,
+  "app_name": "Neema Shop"
+}

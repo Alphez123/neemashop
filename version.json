@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "release_date": "2026-11-28",
+  "whats_new": [
+    "Computer-local user registration & secure password authentication",
+    "Dedicated Software Update Center tab with remote changelog checking",
+    "Branded 720x720 hovering splash loading screen on startup",
+    "Centralized config.json for PythonAnywhere backend endpoints",
+    "Responsive multi-device viewport design with zero horizontal scrolling",
+    "NPM script launcher interface for secure distribution"
+  ]
+}

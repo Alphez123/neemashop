@@ -1,0 +1,22 @@
+{
+  "name": "neema-shop-desktop",
+  "version": "1.0.0",
+  "description": "Neema Shop — Desktop Retail & Inventory Management System",
+  "main": "launcher.js",
+  "scripts": {
+    "start": "node launcher.js",
+    "build": "python build_dist.py",
+    "desktop": "python main.py",
+    "pwa": "python pwa/app.py",
+    "setup": "pip install -r requirements.txt"
+  },
+  "keywords": [
+    "retail",
+    "pos",
+    "inventory",
+    "neema-shop",
+    "desktop"
+  ],
+  "author": "Neema Shop Team",
+  "license": "ISC"
+}

@@ -1,0 +1,62 @@
+========================================================================
+                      🛍️  NEEMA SHOP DESKTOP APPLICATION
+========================================================================
+
+QUICK LAUNCH (Local Development & Testing):
+------------------------------------------------------------------------
+1. Install dependencies (First time only):
+   npm run setup
+   (or: pip install -r requirements.txt)
+
+2. Start the Desktop Application:
+   npm start
+   (or: node launcher.js / python main.py)
+
+========================================================================
+BUILDING & SHARING THE APP (Send to Other Users / Laptops):
+========================================================================
+To compile the standalone Windows app so you can send it to anyone:
+
+   npm run build
+   (or: python build_dist.py)
+
+This creates:
+📦 dist\NeemaShop-Windows-v1.0.0.zip  (Ready-to-send ZIP package)
+📁 dist\NeemaShop\NeemaShop.exe        (Compiled standalone app)
+
+HOW TO SEND TO USERS:
+1. Send the file "dist\NeemaShop-Windows-v1.0.0.zip" to the recipient
+   (via WhatsApp, Telegram, Google Drive, Email, or USB drive).
+2. The recipient simply extracts the ZIP file on their Windows PC and 
+   double-clicks:
+   -> NeemaShop.exe
+   *No Python, Node.js, or command line required on the recipient's computer!*
+
+========================================================================
+APPLICATION FEATURES & SECURITY:
+========================================================================
+✨ Hovering Splash Loading Screen:
+   - Centered 360px x 360px white-background card displaying the 
+     official Neema Shop logo while initializing components.
+   - Smoothly disappears once the app is authenticated and loaded.
+
+🔒 Local Computer Authentication:
+   - First-time users: Prompts administrator registration with Username,
+     Email, and Password.
+   - Returning users: Prompts secure login screen with Username and 
+     Password.
+   - All credentials and hashes are stored 100% locally in SQLite.
+
+🔄 Software Update Center:
+   - Accessible via the sidebar "🔄 Update" tab (Shortcut: Ctrl+U).
+   - "What's New" changelog list displaying recent improvements.
+   - "Check for Updates" button to check the remote repository.
+   - Dynamic update action button: Shows "Update" when a new version is 
+     available or "Already up to date" when running the latest version.
+
+⚙️ Configuration & Version Files:
+   - version.json: Defines the current semantic version number and
+     the "whats_new" bulleted release notes list.
+   - config.json: Stores central configuration including the PythonAnywhere
+     cloud backend URL (`server_url`), sync tokens, and auto-sync flags.
+========================================================================

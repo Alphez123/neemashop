@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Neema Shop — Cloud POS & Retail</title>
+  <meta name="description" content="Progressive Web App for Neema Shop retail management, daily sales, stock tracking, and cloud sync.">
+  <meta name="theme-color" content="#003893">
+  <!-- Favicons and Touch Icons -->
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <!-- Google Fonts: Plus Jakarta Sans for exact clean geometric branding -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Chart.js for Sales Graph -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/style.css?v=20261015b">
+</head>
+<body>
+
+  <!-- ==================== TOP ROYAL BLUE APP HEADER ==================== -->
+  <header class="app-header">
+    <div class="header-left">
+      <!-- Hamburger Menu Button -->
+      <button id="menuToggleBtn" class="menu-btn" aria-label="Open Navigation Menu" title="Open Navigation Menu">
+        <span class="menu-btn-inner">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 5H17M3 10H17M3 15H17" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </span>
+      </button>
+
+      <div class="header-divider"></div>
+
+      <!-- Brand Logo / Title -->
+      <div class="header-brand-wrap">
+        <img src="/icons/icon-192.png" alt="Neema Shop Logo" class="header-logo-badge">
+        <h1 class="header-brand">NEEMA SHOP</h1>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <button id="pwaInstallBtn" class="btn-install hidden" title="Install App on Device">
+        📥 Install
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== SLIDE-OUT DRAWER MENU ==================== -->
+  <div id="drawerOverlay" class="drawer-overlay"></div>
+  <aside id="drawerMenu" class="drawer-menu" aria-label="Navigation Drawer">
+    <div class="drawer-header">
+      <div class="drawer-brand">
+        <div class="drawer-icon-box">
+          <img src="/icons/icon-192.png" alt="Neema Shop Logo" class="drawer-logo-badge">
+        </div>
+        <div class="drawer-title-box">
+          <h2 class="drawer-title">NEEMA SHOP</h2>
+          <span class="drawer-tagline">Retail & POS Portal</span>
+        </div>
+      </div>
+      <button id="drawerCloseBtn" class="drawer-close-btn" aria-label="Close Navigation Menu">
+        ✕
+      </button>
+    </div>
+
+    <div class="drawer-nav">
+      <button class="drawer-item active" data-tab="tab-dashboard">
+        <span class="item-icon">📊</span>
+        <div class="item-info">
+          <span class="item-title">Overview</span>
+          <span class="item-desc">Total sales & daily records</span>
+        </div>
+      </button>
+
+      <button class="drawer-item" data-tab="tab-graph">
+        <span class="item-icon">📈</span>
+        <div class="item-info">
+          <span class="item-title">Graph</span>
+          <span class="item-desc">Sales trend & peak day</span>
+        </div>
+      </button>
+
+      <button class="drawer-item" data-tab="tab-stock-bought">
+        <span class="item-icon">📦</span>
+        <div class="item-info">
+          <span class="item-title">Stock Bought</span>
+          <span class="item-desc">Inbound purchases log</span>
+        </div>
+      </button>
+
+      <button class="drawer-item" data-tab="tab-collected-money">
+        <span class="item-icon">🏦</span>
+        <div class="item-info">
+          <span class="item-title">Collected Money</span>
+          <span class="item-desc">Cash banked & M-Pesa pool for stock</span>
+        </div>
+      </button>
+
+      <button class="drawer-item" data-tab="tab-receipts">
+        <span class="item-icon">🧾</span>
+        <div class="item-info">
+          <span class="item-title">Receipts</span>
+          <span class="item-desc">Daily receipts & supplier invoices</span>
+        </div>
+      </button>
+
+      <button class="drawer-item" data-tab="tab-all-items">
+        <span class="item-icon">🏷️</span>
+        <div class="item-info">
+          <span class="item-title">All Items</span>
+          <span class="item-desc">Stock catalog & price search</span>
+        </div>
+      </button>
+
+      <button class="drawer-item" data-tab="tab-entry">
+        <span class="item-icon">🔒</span>
+        <div class="item-info">
+          <span class="item-title">Input (Sales & Stock)</span>
+          <span class="item-desc">Authenticated entry portal</span>
+        </div>
+      </button>
+    </div>
+
+    <div class="drawer-footer">
+      <div class="drawer-status-pill">
+        <span class="dot"></span>
+        <span>PythonAnywhere Cloud Ready</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MAIN CONTENT WRAPPER ==================== -->
+  <main class="main-container">
+
+    <!-- ==================== TAB 1: OVERVIEW (DASHBOARD) ==================== -->
+    <section id="tab-dashboard" class="tab-content active">
+      <!-- Welcome Hero Banner -->
+      <div class="welcome-section">
+        <span class="welcome-sub">Welcome to</span>
+        <h2 class="welcome-title">NEEMA SHOP</h2>
+        
+
+      <!-- Overview Cards Grid (Exact Layout & Colors from Image) -->
+      <div class="overview-grid">
+        <!-- Left Column: Total Sales Card -->
+        <div class="stat-card stat-card-tall">
+          <div class="stat-card-head">
+            <div class="icon-badge badge-blue">
+              <!-- SVG 3-Bar Graph Icon -->
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <rect x="3" y="13" width="4" height="8" rx="1.5" fill="#003893"/>
+                <rect x="10" y="8" width="4" height="13" rx="1.5" fill="#003893"/>
+                <rect x="17" y="3" width="4" height="18" rx="1.5" fill="#003893"/>
+              </svg>
+            </div>
+            <h3 class="stat-title">Total sales</h3>
+          </div>
+          <div class="stat-value" id="kpiTotalSales"> 0.00 Ksh</div>
+          
+        </div>
+
+        <!-- Right Column: Cash & M-Pesa Sales Cards -->
+        <div class="right-stats-col">
+          <!-- Total Cash Sales Card -->
+          <div class="stat-card">
+            <div class="stat-card-head">
+              <div class="icon-badge badge-blue">
+                <!-- SVG Banknote Cash Icon -->
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#003893" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="5" width="20" height="14" rx="2.5"/>
+                  <circle cx="12" cy="12" r="3.2"/>
+                  <path d="M6 9h.01M18 15h.01"/>
+                </svg>
+              </div>
+              <h3 class="stat-title">Total cash sales</h3>
+            </div>
+            <div class="stat-value" id="kpiTotalCash">0.00 Ksh</div>
+            
+          </div>
+
+          <!-- Total M-Pesa Sales Card -->
+          <div class="stat-card">
+            <div class="stat-card-head">
+              <div class="icon-badge badge-blue">
+                <!-- SVG Smartphone / M-Pesa Icon -->
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#003893" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="3"/>
+                  <line x1="10" y1="18" x2="14" y2="18"/>
+                  <circle cx="12" cy="6" r="0.8" fill="#003893"/>
+                </svg>
+              </div>
+              <h3 class="stat-title">Total M-Pesa sales</h3>
+            </div>
+            <div class="stat-value" id="kpiTotalMpesa">0.00 KSh</div>
+           
+          </div>
+        </div>
+      </div>
+
+      <!-- Daily Sales Table (Merged directly below Total Sales) -->
+      <div class="overview-table-section">
+        <div class="overview-table-header">
+          <h3 class="overview-table-title">Daily Sales Records</h3>
+          
+        </div>
+
+        <div class="white-card table-card">
+          <div class="table-responsive">
+            <table class="data-table" id="salesDataTable">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Cash in Hand</th>
+                  <th>Money for Stock</th>
+                  <th>M-Pesa Sales</th>
+                  <th>Total Sales</th>
+                </tr>
+              </thead>
+              <tbody id="salesTableBody">
+                <tr><td colspan="5" class="text-center py-4">Loading daily sales...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: GRAPH ==================== -->
+    <section id="tab-graph" class="tab-content">
+      <div class="page-title-row">
+        <div>
+          <h2 class="page-heading">Sales Graph</h2>
+        </div>
+      </div>
+
+      <!-- Chart Container Card (Horizontally Scrollable on Mobile) -->
+      <div class="white-card chart-card">
+        <div class="chart-card-header">
+          <h3 class="chart-card-title">Daily Sales Performance (KSh)</h3>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="dot-color dot-indigo"></span> Total Sales (Line)</span>
+            <span class="legend-item"><span class="dot-color dot-blue"></span> Cash Sales (Blue)</span>
+            <span class="legend-item"><span class="dot-color dot-green"></span> M-Pesa Sales (Green)</span>
+          </div>
+        </div>
+        <div class="chart-flex-row">
+          <!-- Stagnant Left Y-Axis Scale (Fixed on Scroll) -->
+          <div class="chart-yaxis-box" id="chartYAxisBox">
+            <canvas id="salesAxisChart"></canvas>
+          </div>
+          <!-- Horizontally Scrollable Data Chart -->
+          <div class="chart-scroll-container" id="chartScrollContainer">
+            <div class="chart-wrapper" id="chartWrapper">
+              <canvas id="salesChart"></canvas>
+              <div id="chartFallback" class="chart-fallback hidden"></div>
+            </div>
+          </div>
+        </div>
+        <div class="chart-scroll-hint">
+          <span>👈 Swipe horizontally to scroll through dates 👉</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: STOCK BOUGHT ==================== -->
+    <section id="tab-stock-bought" class="tab-content">
+      <div class="page-title-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <h2 class="page-heading">Stock Bought</h2>
+          <p class="page-sub">Inbound stock purchases, supplier batches, and purchase history</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <button id="btnOpenAddStock" class="btn-royal" style="padding: 10px 18px; font-size: 13px; font-weight: 700; border-radius: var(--radius-md); display: inline-flex; align-items: center; gap: 6px;">
+            <span>➕ Receive Inbound Stock</span>
+          </button>
+          <button id="btnOpenNewProductPurchases" class="btn-outline-royal" style="padding: 10px 16px; font-size: 13px; font-weight: 700; border-radius: var(--radius-md); display: inline-flex; align-items: center; gap: 6px; background: #ffffff;">
+            <span>✨ Add New Product</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Total Stock Bought (Cash Only) Summary Card -->
+      <div class="white-card stock-summary-card">
+        <div class="stock-summary-content">
+          <div class="icon-badge badge-blue">
+            <!-- SVG Banknote/Cash Icon -->
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#003893" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="6" width="20" height="12" rx="2"/>
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M6 12h.01M18 12h.01"/>
+            </svg>
+          </div>
+          <div class="stock-summary-text">
+            <span class="stock-summary-label">TOTAL STOCK BOUGHT</span>
+            <div class="stock-summary-val" id="kpiTotalStockCash">KSh 0.00</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Date Filter Bar for Purchases Period ("just below the purchases log section") -->
+      <div class="white-card cm-filter-card" style="margin-bottom: 16px;">
+        <div class="cm-filter-header">
+          <span style="font-size: 16px;">📅</span>
+          <span class="cm-filter-title">Purchases Period Filter</span>
+        </div>
+        <div class="cm-filter-row">
+          <div class="cm-filter-field">
+            <label for="purchasesDateFrom">From Date:</label>
+            <input type="date" id="purchasesDateFrom" class="form-input" value="2026-10-26">
+          </div>
+          <div class="cm-filter-field">
+            <label for="purchasesDateTo">To Date:</label>
+            <input type="date" id="purchasesDateTo" class="form-input">
+          </div>
+          <button type="button" id="btnResetPurchasesFilter" class="btn-outline-royal cm-filter-btn" style="padding: 8px 14px; font-size: 12px;">
+            ↺ Reset (26/10/2026)
+          </button>
+          <button type="button" id="btnAllTimePurchasesFilter" class="btn-outline-royal cm-filter-btn" style="padding: 8px 14px; font-size: 12px;">
+            🌐 All Time
+          </button>
+        </div>
+        <div class="cm-filter-info" id="purchasesPeriodInfo" style="color: #059669; font-weight: 600; font-size: 12px; margin-top: 6px;">
+          Showing stock bought from 26/10/2026 to current date
+        </div>
+      </div>
+
+      <div class="white-card table-card">
+        <div class="table-responsive">
+          <table class="data-table" id="purchasesDataTable">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Specific Items</th>
+                <th>SP</th>
+                <th>BP</th>
+                <th>Total Stock Bought</th>
+                <th>Paid from Cash?</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="purchasesTableBody">
+              <tr><td colspan="7" class="text-center py-4">Loading stock purchases...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: COLLECTED MONEY ==================== -->
+    <section id="tab-collected-money" class="tab-content">
+      <div class="page-title-row">
+        <div>
+          <h2 class="page-heading">Collected Money &amp; Stock Funding</h2>
+          <p class="page-subheading">Track daily cash taken from sales drawer combined with M-Pesa revenue, and monitor funds available for stock purchases</p>
+        </div>
+      </div>
+
+      <!-- Date Filter Bar for Summary Period -->
+      <div class="white-card cm-filter-card">
+        <div class="cm-filter-header">
+          <div class="cm-filter-title-wrap">
+            <span class="cm-filter-icon">📅</span>
+            <div>
+              <span class="cm-filter-title">Summary Figures Period</span>
+              <span class="cm-filter-subtitle" id="cmPeriodLabel">Showing figures from 26/10/2026 to current date</span>
+            </div>
+          </div>
+          <button type="button" id="cmBtnResetDates" class="btn-secondary btn-sm">↺ Default (From 26/10/2026)</button>
+        </div>
+        <div class="cm-filter-inputs">
+          <div class="cm-filter-field">
+            <label for="cmFilterStartDate">From Date (Adjustable):</label>
+            <input type="date" id="cmFilterStartDate" class="form-input" value="2026-10-26">
+          </div>
+          <div class="cm-filter-field">
+            <label for="cmFilterEndDate">To Date (Current Date):</label>
+            <input type="date" id="cmFilterEndDate" class="form-input">
+          </div>
+        </div>
+      </div>
+
+      <!-- Top 3 KPI Summary Cards -->
+      <div class="collected-kpi-grid">
+        <!-- 1. Total Money Collected -->
+        <div class="stat-card">
+          <div class="stat-card-head">
+            <div class="icon-badge badge-blue">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#003893" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2.5"/>
+                <circle cx="12" cy="12" r="3.2"/>
+                <path d="M6 9h.01M18 15h.01"/>
+              </svg>
+            </div>
+            <div>
+              <h3 class="stat-title">Total Money Collected</h3>
+              <span class="stat-subtitle">Cash Deposited + M-Pesa</span>
+            </div>
+          </div>
+          <div class="stat-value" id="kpiTotalMoneyCollected">KSh 0.00</div>
+        </div>
+
+        <!-- 2. Total Money Used for Stock -->
+        <div class="stat-card">
+          <div class="stat-card-head">
+            <div class="icon-badge badge-blue">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e11d48" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
+                <line x1="3" y1="6" x2="21" y2="6"/>
+                <path d="M16 10a4 4 0 0 1-8 0"/>
+              </svg>
+            </div>
+            <div>
+              <h3 class="stat-title">Total Money Used for Stock</h3>
+              <span class="stat-subtitle">Stock purchases (general pool)</span>
+            </div>
+          </div>
+          <div class="stat-value text-rose" id="kpiMoneyUsedStock">KSh 0.00</div>
+        </div>
+
+        <!-- 3. Remaining Balance -->
+        <div class="stat-card">
+          <div class="stat-card-head">
+            <div class="icon-badge badge-blue">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M12 6v12M8 10h8"/>
+              </svg>
+            </div>
+            <div>
+              <h3 class="stat-title">Remaining Balance</h3>
+              <span class="stat-subtitle">Available to buy stock</span>
+            </div>
+          </div>
+          <div class="stat-value text-emerald" id="kpiRemainingBalance">KSh 0.00</div>
+        </div>
+      </div>
+
+      <!-- Daily Input Form Card -->
+      <div class="white-card" style="margin-top: 18px;">
+        <div class="section-head-row">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 20px;">📝</span>
+            <h3 class="section-title">Daily Money Collection Entry</h3>
+          </div>
+          <span class="badge-chip">Stock Purchase Pool</span>
+        </div>
+        <p class="section-desc" style="margin-bottom: 16px; color: #64748b; font-size: 13px;">
+          Record cash collected from sales drawer for the day. Daily M-Pesa is auto-populated from sales (editable).
+        </p>
+
+        <form id="collectedMoneyForm">
+          <div class="form-grid">
+            <!-- Date input -->
+            <div class="form-field">
+              <label for="cmInputDate">Collection Date</label>
+              <input type="date" id="cmInputDate" class="form-input" required>
+            </div>
+
+            <!-- Cash collected / deposited for that day -->
+            <div class="form-field">
+              <label for="cmInputCash">Cash Collected for Day (KSh)</label>
+              <input type="number" step="0.01" min="0" id="cmInputCash" class="form-input" placeholder="0.00">
+            </div>
+
+            <!-- M-Pesa sales for that day (automatic but editable) -->
+            <div class="form-field">
+              <label for="cmInputMpesa">
+                M-Pesa Daily Sales (KSh)
+                <span style="font-size: 11px; font-weight: 600; color: #4f46e5; margin-left: 6px;">⚡ Auto from Daily Sales (Editable)</span>
+              </label>
+              <input type="number" step="0.01" min="0" id="cmInputMpesa" class="form-input" placeholder="0.00">
+            </div>
+
+            <!-- Calculated day total preview -->
+            <div class="form-field">
+              <label>Total Collected for Day</label>
+              <div id="cmTotalPreview" style="font-size: 18px; font-weight: 800; color: #003893; padding: 10px 14px; background: #f0fdf4; border: 1.5px solid #86efac; border-radius: var(--radius-md);">
+                KSh 0.00
+              </div>
+            </div>
+
+            <!-- Notes -->
+            <div class="form-field col-span-2">
+              <label for="cmInputNotes">Notes / Reference (Optional)</label>
+              <input type="text" id="cmInputNotes" class="form-input" placeholder="e.g. Banked to Equity / Deposited with M-Pesa float">
+            </div>
+          </div>
+
+          <div id="cmFormStatus" class="hidden" style="margin-top: 12px; padding: 10px 14px; border-radius: 8px; font-size: 13px;"></div>
+
+          <div style="display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end; flex-wrap: wrap;">
+            <button type="button" id="cmBtnReset" class="btn-secondary" style="padding: 10px 18px; font-size: 13px;">
+              Reset
+            </button>
+            <button type="submit" id="cmBtnSave" class="btn-royal" style="padding: 10px 24px; font-size: 13px; font-weight: 700;">
+              💾 Save Collection Record
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- History Table Card -->
+      <div class="white-card table-card" style="margin-top: 18px;">
+        <div class="table-card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px;">
+          <h3 class="section-title">Collection History</h3>
+          <span id="cmHistoryCount" style="font-size: 12px; color: #64748b; font-weight: 600;">0 records</span>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table" id="collectedMoneyTable">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th class="text-right">Cash Collected</th>
+                <th class="text-right">M-Pesa Sales</th>
+                <th class="text-right">Total Collected</th>
+                <th>Notes</th>
+                <th class="text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="collectedMoneyTableBody">
+              <tr><td colspan="6" class="text-center py-4" style="color:#64748b;">No collected money records recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: RECEIPTS ==================== -->
+    <!-- ==================== TAB: RECEIPTS ==================== -->
+    <section id="tab-receipts" class="tab-content">
+      <div class="page-title-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
+        <div>
+          <h2 class="page-heading">Receipts</h2>
+          <p class="page-sub">Select any date to view attached receipt photos, or press Add Receipt to attach a new photo</p>
+        </div>
+        <!-- PIN-Authenticated Record Receipt Button -->
+        <button id="btnOpenRecordReceipt" class="btn-royal" style="padding: 10px 18px; font-size: 13px; font-weight: 700; border-radius: var(--radius-md); display: inline-flex; align-items: center; gap: 8px;">
+          <span>📷</span>
+          <span>Add Receipt</span>
+          <span style="font-size: 11px; background: rgba(255,255,255,0.25); padding: 2px 6px; border-radius: 4px;">PIN 🔒</span>
+        </button>
+      </div>
+
+      <!-- Days List / Selector Card -->
+      <div class="white-card" style="padding: 16px; margin-bottom: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 16px;">📅</span>
+            <span style="font-weight: 700; font-size: 14px; color: var(--navy-dark);">Receipt Dates</span>
+          </div>
+          <input type="text" id="receiptsDaySearchInput" placeholder="🔍 Search date..." style="max-width: 190px; padding: 6px 12px; font-size: 12px; border: 1.5px solid var(--border-color); border-radius: 8px;" />
+        </div>
+
+        <!-- Horizontal scrollable slider of days -->
+        <div id="receiptDaysContainer" class="receipt-days-slider" style="display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch;">
+          <div class="text-center py-4 text-muted" style="width: 100%;">Loading dates...</div>
+        </div>
+      </div>
+
+      <!-- Selected Day Receipts Detail Section -->
+      <div id="selectedDayReceiptsSection">
+        <div class="section-header-banner" style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: var(--radius-lg); padding: 14px 18px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <h3 id="selectedDayTitle" style="font-size: 16px; font-weight: 800; color: var(--navy-dark); margin: 0 0 4px 0;">Select a date above</h3>
+            <span id="selectedDaySubtitle" style="font-size: 12px; color: var(--text-muted);">Photos attached for this date</span>
+          </div>
+          <button id="btnAddPhotoToSelectedDay" class="btn-secondary" style="padding: 8px 14px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+            <span>📷</span>
+            <span>Attach Photo to this Date</span>
+          </button>
+        </div>
+
+        <!-- Receipts photos list container -->
+        <div id="dayReceiptPhotosContainer" style="display: flex; flex-direction: column; gap: 16px;">
+          <!-- Injected via JavaScript -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: ALL ITEMS ==================== -->
+    <section id="tab-all-items" class="tab-content">
+      <div class="page-title-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <h2 class="page-heading">All Items</h2>
+          <p class="page-sub">Complete catalog of stocked items with SP, BP, and last purchase price</p>
+        </div>
+        <button id="btnOpenAddProduct" class="btn-royal" style="padding: 10px 18px; font-size: 13px; font-weight: 700; border-radius: var(--radius-md); display: inline-flex; align-items: center; gap: 6px;">
+          <span>➕ Add New Product</span>
+        </button>
+      </div>
+
+      <!-- Search Bar at the Top -->
+      <div class="search-bar-wrapper">
+        <span class="search-icon-wrap">🔍</span>
+        <input type="text" id="itemsSearchInput" class="search-input" placeholder="Search items by name or category..." autocomplete="off">
+        <button id="clearSearchBtn" class="clear-search-btn hidden">✕</button>
+      </div>
+
+      <div class="white-card table-card">
+        <div class="table-responsive">
+          <table class="data-table" id="itemsDataTable">
+            <thead>
+              <tr>
+                <th>Item Name</th>
+                <th>SP</th>
+                <th>BP</th>
+                <th title="Last price that each product was bought">Last Bought Price</th>
+              </tr>
+            </thead>
+            <tbody id="itemsTableBody">
+              <tr><td colspan="4" class="text-center py-4">Loading store catalog...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: AUTHENTICATED ENTRY ==================== -->
+    <section id="tab-entry" class="tab-content">
+      <!-- 1. PIN Lock Screen -->
+      <div id="entryLockScreen" class="lock-screen-wrap">
+        <div class="white-card lock-card">
+          <div class="lock-icon-box">🔐</div>
+          <h3 class="lock-title">Manager Login Required</h3>
+          <p class="lock-desc">Please enter your PIN / password to access the stock and daily sales input forms.</p>
+          
+          <form id="loginForm" class="lock-form" onsubmit="return false;">
+            <div class="form-field">
+              <input type="password" id="loginPinInput" class="form-input text-center" placeholder="Enter PIN (Default: 1234)" autofocus inputmode="numeric">
+            </div>
+            <button type="submit" id="loginSubmitBtn" class="btn-royal w-full">
+              🔓 Unlock Input Tab
+            </button>
+            <div id="loginErrorMsg" class="form-error hidden"></div>
+          </form>
+        </div>
+      </div>
+
+      <!-- 2. Unlocked Entry Portal -->
+      <div id="entryPortal" class="entry-portal hidden">
+        <div class="portal-header">
+          <div>
+            <h2 class="page-heading">Data Input Portal</h2>
+            <p class="page-sub">Add daily sales and inbound stock directly from mobile or web</p>
+          </div>
+          <button id="logoutBtn" class="btn-outline-royal btn-sm">🔒 Lock Tab</button>
+        </div>
+
+        <!-- Sub Tabs (Daily Sales vs Stock vs Add Product) -->
+        <div class="sub-tab-pill-group">
+          <button class="sub-tab-pill active" data-sub="sub-daily-sales" id="btn-sub-daily-sales">
+            💵 Daily Sales
+          </button>
+          <button class="sub-tab-pill" data-sub="sub-input-stock" id="btn-sub-input-stock">
+            📦 Receive Stock
+          </button>
+          <button class="sub-tab-pill" data-sub="sub-add-product" id="btn-sub-add-product">
+            ✨ Add New Product
+          </button>
+        </div>
+
+        <!-- ==================== SUB TAB 1: DAILY SALES FORM ==================== -->
+        <div id="sub-daily-sales" class="sub-form-pane active">
+          <div class="white-card form-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+              <div>
+                <h3 style="font-size: 16px; font-weight: 800; color: var(--royal-blue); margin-bottom: 2px;">Record Daily Store Sales</h3>
+                <p style="font-size: 12px; color: var(--text-muted);">Enter cash in till, money used from sales for stock, and M-Pesa collections</p>
+              </div>
+            </div>
+
+            <form id="dailySalesForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="saleDateInput">Sales Date *</label>
+                  <input type="date" id="saleDateInput" class="form-input" required>
+                </div>
+                <div class="form-field">
+                  <label for="saleCashInput">Cash in Drawer / Hand (KSh) *</label>
+                  <input type="number" id="saleCashInput" class="form-input" step="0.01" min="0" placeholder="0.00" required>
+                  <small style="color: #64748b; font-size: 11px;">Physical cash counted in till at end of day</small>
+                </div>
+                <div class="form-field">
+                  <label for="saleStockInput">Money Used for Stock (Auto)</label>
+                  <input type="number" id="saleStockInput" class="form-input" step="0.01" min="0" placeholder="0.00" readonly style="background: #f8fafc; color: #047857; font-weight: 700; cursor: not-allowed; border: 1.5px solid #cbd5e1;">
+                  <small style="color: #047857; font-size: 11px; font-weight: 600;">⚡ Auto-tracked from purchases marked 'Paid with Money in Hand'</small>
+                </div>
+                <div class="form-field">
+                  <label for="saleMpesaInput">M-Pesa Sales (KSh) *</label>
+                  <input type="number" id="saleMpesaInput" class="form-input" step="0.01" min="0" placeholder="0.00" required>
+                  <small style="color: #64748b; font-size: 11px;">Total M-Pesa collections for the day</small>
+                </div>
+              </div>
+
+              <!-- Live Detailed Calculation Breakdown Card (Same as Desktop App) -->
+              <div class="sales-calc-breakdown-card">
+                <div class="calc-breakdown-header">
+                  <span class="calc-breakdown-title">📊 Live Sales Summary Breakdown</span>
+                </div>
+                <div class="calc-breakdown-grid">
+                  <div class="calc-row">
+                    <span class="calc-label">Cash in Hand / Drawer:</span>
+                    <span class="calc-val" id="prevCashInHand">KSh 0.00</span>
+                  </div>
+                  <div class="calc-row text-emerald">
+                    <span class="calc-label">+ Money Used for Stock:</span>
+                    <span class="calc-val" id="prevStockSpent">KSh 0.00</span>
+                  </div>
+                  <div class="calc-row calc-subtotal">
+                    <span class="calc-label">= Total Cash Generated:</span>
+                    <span class="calc-val" id="prevTotalCash">KSh 0.00</span>
+                  </div>
+                  <div class="calc-row text-cyan">
+                    <span class="calc-label">+ M-Pesa Collections:</span>
+                    <span class="calc-val" id="prevMpesa">KSh 0.00</span>
+                  </div>
+                  <div class="calc-row calc-grandtotal">
+                    <span class="calc-label">🏆 Combined Total Daily Sales:</span>
+                    <span class="calc-val" id="saleTotalPreview">KSh 0.00</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style="background: #eff6ff; border-left: 4px solid #2563eb; color: #1e40af; padding: 10px 14px; border-radius: 6px; font-size: 12px; margin-bottom: 16px;">
+                💡 <strong>Helpful Tip:</strong> Money used to buy stock is automatically added to your Total Daily Sales (Cash in Hand + Money for Stock + M-Pesa) so your store sales are never under-reported.
+              </div>
+
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <button type="submit" id="saveSaleBtn" class="btn-royal btn-submit" style="flex: 1;">
+                  💾 Save / Update Daily Sales Record
+                </button>
+                <button type="button" id="clearSaleFormBtn" class="btn-outline-royal" style="padding: 12px 18px; border-radius: var(--radius-md); font-weight: 600;">
+                  🔄 Clear
+                </button>
+              </div>
+              <div id="saleStatusMsg" class="status-msg hidden"></div>
+            </form>
+
+            <!-- Daily Sales History Table (Click any row to edit/view, same as desktop) -->
+            <div style="margin-top: 26px; border-top: 1px solid #e2e8f0; padding-top: 18px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <h4 style="font-size: 14px; font-weight: 800; color: #1e293b;">Recorded Sales History (Tap row to edit)</h4>
+                <span style="font-size: 11px; color: #64748b;">Showing recent days</span>
+              </div>
+              <div class="table-responsive" style="max-height: 280px; overflow-y: auto;">
+                <table class="data-table" id="entrySalesDataTable">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Cash in Hand</th>
+                      <th>Money for Stock</th>
+                      <th>M-Pesa Sales</th>
+                      <th>Total Sales</th>
+                    </tr>
+                  </thead>
+                  <tbody id="entrySalesTableBody">
+                    <tr><td colspan="5" class="text-center py-4">Loading sales history...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== SUB TAB 2: STOCK BATCH INPUT FORM ==================== -->
+        <div id="sub-input-stock" class="sub-form-pane">
+          <div class="white-card form-card">
+            <div style="margin-bottom: 14px;">
+              <h3 style="font-size: 16px; font-weight: 800; color: var(--royal-blue); margin-bottom: 2px;">Receive Inbound Stock Batch</h3>
+              <p style="font-size: 12px; color: var(--text-muted);">Record stock purchases with Cost of Goods (BP automatically calculates from Total Cost ÷ Qty)</p>
+            </div>
+
+            <form id="stockEntryForm">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="stockDateInput">Purchase Date *</label>
+                  <input type="date" id="stockDateInput" class="form-input" required>
+                </div>
+
+                <div class="form-field">
+                  <label for="stockProductInput">Product Name *</label>
+                  <input list="productListDatalist" id="stockProductInput" class="form-input" placeholder="Select or type item name..." required>
+                  <datalist id="productListDatalist"></datalist>
+                </div>
+
+                <div class="form-field">
+                  <label for="stockSupplierInput">Supplier</label>
+                  <input type="text" id="stockSupplierInput" class="form-input" placeholder="Supplier / Distributor (optional)">
+                </div>
+
+                <div class="form-field">
+                  <label for="stockQtyInput">Quantity (Units / Pcs) *</label>
+                  <input type="number" id="stockQtyInput" class="form-input" step="0.5" min="0.5" placeholder="e.g. 12" required>
+                </div>
+
+                <div class="form-field">
+                  <label for="stockCostInput">Cost of Good / Stock (Total Paid) *</label>
+                  <input type="number" id="stockCostInput" class="form-input" step="0.01" min="0" placeholder="Total batch amount paid">
+                  <small style="color: #64748b; font-size: 11px;">Total cost paid for the batch</small>
+                </div>
+
+                <div class="form-field">
+                  <label for="stockBpInput">Buying Price (BP per unit) *</label>
+                  <input type="number" id="stockBpInput" class="form-input" step="0.01" min="0" placeholder="0.00" required>
+                  <small style="color: #4338ca; font-size: 11px; font-weight: 600;">💡 Auto-calculated: Cost of Good ÷ Qty</small>
+                </div>
+
+                <div class="form-field">
+                  <label for="stockSpInput">Selling Price (SP per unit) *</label>
+                  <input type="number" id="stockSpInput" class="form-input" step="0.01" min="0" placeholder="0.00" required>
+                </div>
+
+                <!-- Margin & Batch Total Preview Card -->
+                <div class="form-field col-span-2">
+                  <div class="stock-calc-preview-card">
+                    <div class="stock-preview-item">
+                      <span class="preview-item-label">Total Batch Cost:</span>
+                      <span class="preview-item-value" id="stockTotalPreview">KSh 0.00</span>
+                    </div>
+                    <div class="stock-preview-item">
+                      <span class="preview-item-label">Profit per Unit (SP - BP):</span>
+                      <span class="preview-item-value text-emerald" id="stockProfitPreview">+KSh 0.00</span>
+                    </div>
+                    <div class="stock-preview-item">
+                      <span class="preview-item-label">Expected Batch Profit:</span>
+                      <span class="preview-item-value text-emerald" id="stockBatchProfitPreview">+KSh 0.00</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-field col-span-2">
+                  <label for="stockNotesInput">Notes / Receipt Reference</label>
+                  <input type="text" id="stockNotesInput" class="form-input" placeholder="Optional batch notes or receipt reference">
+                </div>
+
+                <div class="form-field col-span-2">
+                  <label style="font-weight: 700; margin-bottom: 6px; display: block; font-size: 13px;">Payment Source / Drawer Deduction</label>
+                  <div class="cash-toggle-card" id="cardStockPaidFromCash" role="checkbox" aria-checked="false" tabindex="0">
+                    <div class="cash-toggle-left">
+                      <div class="cash-toggle-checkbox" id="checkStockPaidFromCash">✓</div>
+                      <div class="cash-toggle-info">
+                        <span class="cash-toggle-title" id="titleStockPaidFromCash">💵 Stock Paid with Money in Hand: NO</span>
+                        <span class="cash-toggle-desc" id="descStockPaidFromCash">Click to check if paid using cash drawer / today's sales. Counts in Daily Sales.</span>
+                      </div>
+                    </div>
+                    <span class="cash-toggle-badge" id="badgeStockPaidFromCash">NO</span>
+                  </div>
+                  <input type="hidden" id="stockPaidFromCash" value="0">
+                </div>
+              </div>
+
+              <button type="submit" id="saveStockBtn" class="btn-royal btn-submit">
+                📥 Receive & Save Inbound Stock
+              </button>
+              <div id="stockStatusMsg" class="status-msg hidden"></div>
+            </form>
+          </div>
+        </div>
+
+        <!-- ==================== SUB TAB 3: ADD NEW PRODUCT FORM ==================== -->
+        <div id="sub-add-product" class="sub-form-pane">
+          <div class="white-card form-card">
+            <div style="margin-bottom: 14px;">
+              <h3 style="font-size: 16px; font-weight: 800; color: var(--royal-blue); margin-bottom: 2px;">Add New Product to Catalog</h3>
+              <p style="font-size: 12px; color: var(--text-muted);">Define product name, category, pack units, initial stock, and Cost of Goods</p>
+            </div>
+
+            <form id="newProductForm">
+              <div class="form-grid">
+                <div class="form-field col-span-2">
+                  <label for="newProdName">Product Name & Size *</label>
+                  <input type="text" id="newProdName" class="form-input" placeholder="e.g. Jamhuri Ngano 2KG (BL) or Sugar 50KG (BAG)" required>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdDate">Purchase / Stock Date *</label>
+                  <input type="date" id="newProdDate" class="form-input" required>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdCategory">Category</label>
+                  <input list="categoryDatalist" id="newProdCategory" class="form-input" placeholder="e.g. Flour, Sugar, Personal Care, Rice">
+                  <datalist id="categoryDatalist">
+                    <option value="Flour">
+                    <option value="Sugar">
+                    <option value="Rice">
+                    <option value="Cooking Oil">
+                    <option value="Personal Care">
+                    <option value="Laundry">
+                    <option value="Tea & Beverages">
+                    <option value="Paper & Tissue">
+                    <option value="General">
+                  </datalist>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdPackSize">Unit (Pieces / Pack Size) *</label>
+                  <input type="number" id="newProdPackSize" class="form-input" min="1" step="1" value="1" placeholder="1" required>
+                  <small style="color: #64748b; font-size: 11px;">Number of pieces in a carton or bale (e.g. 12)</small>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdStock">Initial Stock (Units / Pieces)</label>
+                  <input type="number" id="newProdStock" class="form-input" min="0" step="0.5" value="0" placeholder="0">
+                  <small id="newProdPackHelper" style="color: #4338ca; font-size: 11px; font-weight: 600;">= 0 pk</small>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdCost">Cost of Good / Stock (Total Paid)</label>
+                  <input type="number" id="newProdCost" class="form-input" min="0" step="0.01" placeholder="0.00">
+                  <small style="color: #64748b; font-size: 11px;">Total money paid for the initial stock</small>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdBp">Buying Price (BP per unit) *</label>
+                  <input type="number" id="newProdBp" class="form-input" min="0" step="0.01" placeholder="0.00" required>
+                  <small id="newProdBpNote" style="color: #4338ca; font-size: 11px; font-weight: 600;">💡 Auto-calculated: Cost of Good ÷ Units</small>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdSp">Selling Price (SP per unit) *</label>
+                  <input type="number" id="newProdSp" class="form-input" min="0" step="0.01" placeholder="0.00" required>
+                </div>
+
+                <div class="form-field">
+                  <label for="newProdReorder">Reorder Alert Level</label>
+                  <input type="number" id="newProdReorder" class="form-input" min="0" step="1" value="5" placeholder="5">
+                  <small style="color: #64748b; font-size: 11px;">Low-stock warning threshold</small>
+                </div>
+
+                <!-- Product Profit Margin Preview Card -->
+                <div class="form-field col-span-2">
+                  <div class="stock-calc-preview-card">
+                    <div class="stock-preview-item">
+                      <span class="preview-item-label">Unit Profit (SP - BP):</span>
+                      <span class="preview-item-value text-emerald" id="newProdProfitUnit">+KSh 0.00</span>
+                    </div>
+                    <div class="stock-preview-item">
+                      <span class="preview-item-label">Profit Margin:</span>
+                      <span class="preview-item-value" id="newProdProfitMargin">0.0%</span>
+                    </div>
+                    <div class="stock-preview-item">
+                      <span class="preview-item-label">Potential Batch Profit:</span>
+                      <span class="preview-item-value text-emerald" id="newProdProfitBatch">+KSh 0.00</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Paid with Money in Hand toggle -->
+                <div class="form-field col-span-2">
+                  <label style="font-weight: 700; margin-bottom: 6px; display: block; font-size: 13px;">Initial Stock Payment Source</label>
+                  <div class="cash-toggle-card" id="cardNewProdPaidFromCash" role="checkbox" aria-checked="false" tabindex="0">
+                    <div class="cash-toggle-left">
+                      <div class="cash-toggle-checkbox" id="checkNewProdPaidFromCash">✓</div>
+                      <div class="cash-toggle-info">
+                        <span class="cash-toggle-title" id="titleNewProdPaidFromCash">💵 Initial Stock Paid with Money in Hand: NO</span>
+                        <span class="cash-toggle-desc" id="descNewProdPaidFromCash">Click to check if initial inventory was paid from cash in hand.</span>
+                      </div>
+                    </div>
+                    <span class="cash-toggle-badge" id="badgeNewProdPaidFromCash">NO</span>
+                  </div>
+                  <input type="hidden" id="newProdPaidFromCash" value="0">
+                </div>
+              </div>
+
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <button type="submit" id="saveProductBtn" class="btn-royal btn-submit" style="flex: 1;">
+                  ✨ Save New Product to Catalog
+                </button>
+                <button type="button" id="clearProductFormBtn" class="btn-outline-royal" style="padding: 12px 18px; border-radius: var(--radius-md); font-weight: 600;">
+                  🔄 Reset Form
+                </button>
+              </div>
+              <div id="productStatusMsg" class="status-msg hidden"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PIN AUTH PROMPT MODAL ==================== -->
+    <div id="pinPromptModal" class="modal-overlay hidden">
+      <div class="modal-card" style="max-width: 380px;">
+        <div class="modal-header">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 20px;">🔒</span>
+            <h3 class="modal-title">Admin PIN Required</h3>
+          </div>
+          <button id="closePinPromptBtn" class="modal-close-btn" aria-label="Close PIN Dialog">✕</button>
+        </div>
+        <form id="pinPromptForm" style="padding: 16px 20px 20px 20px;">
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">
+            Please enter your 4-digit PIN to record receipts and update stock.
+          </p>
+          <div style="margin-bottom: 16px;">
+            <label style="display: block; font-size: 11px; font-weight: 700; color: var(--navy-dark); margin-bottom: 6px;">ENTER PIN</label>
+            <input type="password" id="pinPromptInput" maxlength="6" inputmode="numeric" placeholder="••••" required
+                   style="width: 100%; text-align: center; letter-spacing: 6px; font-size: 20px; font-weight: 800; padding: 10px; border: 2px solid var(--border-color); border-radius: 8px; background: #ffffff;" />
+          </div>
+          <div id="pinPromptError" class="alert-error hidden" style="margin-bottom: 14px; font-size: 12px; padding: 8px 12px; border-radius: 6px; background: #fee2e2; color: #991b1b;"></div>
+          <div style="display: flex; gap: 10px; justify-content: flex-end;">
+            <button type="button" id="btnCancelPinPrompt" class="btn-secondary" style="padding: 8px 16px;">Cancel</button>
+            <button type="submit" id="btnSubmitPinPrompt" class="btn-royal" style="padding: 8px 18px;">Verify PIN</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== ATTACH RECEIPT PHOTO MODAL ==================== -->
+    <div id="receiptModal" class="modal-overlay hidden">
+      <div class="modal-card" style="max-width: 480px; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal-header" style="flex-shrink: 0;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 22px;">🧾</span>
+            <div>
+              <h3 class="modal-title">Attach Receipt Photo</h3>
+              <span style="font-size: 11px; color: var(--text-muted);">Take or choose a receipt photo for this date</span>
+            </div>
+          </div>
+          <button id="closeReceiptModalBtn" class="modal-close-btn" aria-label="Close Receipt Dialog">✕</button>
+        </div>
+
+        <div style="padding: 16px 20px; overflow-y: auto; flex-grow: 1;">
+          <form id="receiptForm">
+            <div style="margin-bottom: 14px;">
+              <label style="display: block; font-size: 11px; font-weight: 700; color: var(--navy-dark); margin-bottom: 4px;">RECEIPT DATE *</label>
+              <input type="date" id="receiptDateInput" required style="width: 100%; padding: 8px 10px; border: 1.5px solid var(--border-color); border-radius: 8px; font-size: 13px;" />
+            </div>
+
+            <div style="margin-bottom: 14px;">
+              <label style="display: block; font-size: 11px; font-weight: 700; color: var(--navy-dark); margin-bottom: 4px;">TITLE / NOTE (OPTIONAL)</label>
+              <input type="text" id="receiptTitleInput" placeholder="e.g. Bread invoice, Wholesale receipt..." style="width: 100%; padding: 8px 10px; border: 1.5px solid var(--border-color); border-radius: 8px; font-size: 13px;" />
+            </div>
+
+            <div style="margin-bottom: 16px;">
+              <label style="display: block; font-size: 11px; font-weight: 700; color: var(--navy-dark); margin-bottom: 6px;">ATTACH PHOTO *</label>
+              <label for="receiptPhotoFileInput" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 22px; border: 2px dashed #94a3b8; border-radius: 10px; background: #f8fafc; cursor: pointer; text-align: center;">
+                <span style="font-size: 34px; margin-bottom: 6px;">📷</span>
+                <span style="font-size: 14px; font-weight: 700; color: #4338ca;">Take Photo or Choose Image</span>
+                <span style="font-size: 11px; color: #64748b; margin-top: 4px;">Tap here to open camera or browse files</span>
+              </label>
+              <input type="file" id="receiptPhotoFileInput" accept="image/*" capture="environment" style="display: none;" />
+              <div id="receiptPhotoFileName" style="font-size: 12px; color: #059669; font-weight: 700; margin-top: 6px; text-align: center;"></div>
+              <!-- Preview thumbnail -->
+              <div id="receiptPhotoPreviewContainer" style="display: none; margin-top: 10px; text-align: center;">
+                <img id="receiptPhotoPreviewImg" src="" alt="Receipt Preview" style="max-height: 200px; max-width: 100%; border-radius: 8px; border: 1px solid var(--border-color); box-shadow: var(--shadow-sm);" />
+              </div>
+            </div>
+
+            <div id="receiptFormError" class="alert-error hidden" style="margin-bottom: 12px; font-size: 12px; padding: 8px 12px; border-radius: 6px; background: #fee2e2; color: #991b1b;"></div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnCancelReceiptModal" class="btn-secondary" style="padding: 10px 18px;">Cancel</button>
+              <button type="submit" id="btnSubmitReceipt" class="btn-royal" style="padding: 10px 22px; font-weight: 700;">💾 Save Receipt Photo</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== PHOTO FULL-VIEW MODAL ==================== -->
+    <div id="photoViewerModal" class="modal-overlay hidden" style="background: rgba(0,0,0,0.88); z-index: 10000;">
+      <div style="position: relative; max-width: 95vw; max-height: 95vh; display: flex; flex-direction: column; align-items: center; justify-content: center;">
+        <button id="closePhotoViewerBtn" style="position: absolute; top: -38px; right: 0; background: #ffffff; color: #0f172a; border: none; border-radius: 50%; width: 34px; height: 34px; font-size: 18px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">✕</button>
+        <img id="photoViewerImg" src="" style="max-width: 90vw; max-height: 85vh; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);" />
+        <div id="photoViewerCaption" style="color: #ffffff; margin-top: 10px; font-size: 13px; font-weight: 600; text-align: center;"></div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: EDIT PURCHASE BATCH ==================== -->
+    <div id="editPurchaseModal" class="modal-overlay hidden">
+      <div class="modal-card" style="max-width: 540px; width: 92%;">
+        <div class="modal-header">
+          <h3 class="modal-title">✏️ Edit Stock Purchase Batch</h3>
+          <button type="button" id="closeEditPurchaseModalBtn" class="modal-close-btn">&times;</button>
+        </div>
+        <form id="editPurchaseForm" style="padding: 20px;">
+          <input type="hidden" id="editPurchaseId">
+          <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+            <div class="form-field">
+              <label for="editPurchaseDate">Purchase Date *</label>
+              <input type="date" id="editPurchaseDate" class="form-input" required>
+            </div>
+            <div class="form-field">
+              <label for="editPurchaseProduct">Product Name *</label>
+              <input type="text" id="editPurchaseProduct" class="form-input" required>
+            </div>
+            <div class="form-field">
+              <label for="editPurchaseQty">Quantity / Units *</label>
+              <input type="number" id="editPurchaseQty" class="form-input" step="0.5" min="0.5" required>
+            </div>
+            <div class="form-field">
+              <label for="editPurchaseTotal">Batch Price / Total (KSh) *</label>
+              <input type="number" id="editPurchaseTotal" class="form-input" step="0.01" min="0" required>
+            </div>
+            <div class="form-field">
+              <label for="editPurchaseBp">Buying Price (BP per unit)</label>
+              <input type="number" id="editPurchaseBp" class="form-input" step="0.01" min="0" required>
+            </div>
+            <div class="form-field">
+              <label for="editPurchaseSp">Selling Price (SP) *</label>
+              <input type="number" id="editPurchaseSp" class="form-input" step="0.01" min="0" required>
+              <div id="editPurchaseProfitPreview" style="color: #10b981; font-weight: 700; font-size: 11px; margin-top: 4px;">Profit: +KSh 0.00</div>
+            </div>
+            <div class="form-field col-span-2">
+              <label for="editPurchaseSupplier">Supplier</label>
+              <input type="text" id="editPurchaseSupplier" class="form-input" placeholder="Supplier name">
+            </div>
+            <div class="form-field col-span-2">
+              <label for="editPurchaseNotes">Notes / Description</label>
+              <input type="text" id="editPurchaseNotes" class="form-input" placeholder="Batch notes or receipt reference">
+            </div>
+
+            <!-- Checkbox Card: Paid from Cash Drawer / Money in Hand -->
+            <div class="form-field col-span-2">
+              <label style="font-weight: 700; margin-bottom: 6px; display: block; font-size: 13px;">Payment Source / Drawer Deduction</label>
+              <div class="cash-toggle-card" id="cardEditPurchasePaidFromCash" role="checkbox" aria-checked="false" tabindex="0">
+                <div class="cash-toggle-left">
+                  <div class="cash-toggle-checkbox" id="checkEditPurchasePaidFromCash">✓</div>
+                  <div class="cash-toggle-info">
+                    <span class="cash-toggle-title" id="titleEditPurchasePaidFromCash">💵 Paid with Money in Hand: NO</span>
+                    <span class="cash-toggle-desc" id="descEditPurchasePaidFromCash">Click to check if paid using cash drawer / money in hand. Counts in Daily Sales.</span>
+                  </div>
+                </div>
+                <span class="cash-toggle-badge" id="badgeEditPurchasePaidFromCash">NO</span>
+              </div>
+              <input type="hidden" id="editPurchasePaidFromCash" value="0">
+            </div>
+          </div>
+
+          <div id="editPurchaseError" class="alert-error hidden" style="margin-bottom: 14px; font-size: 12px; padding: 8px 12px; border-radius: 6px; background: #fee2e2; color: #991b1b;"></div>
+
+          <div style="display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+            <button type="button" id="btnDeletePurchaseBatch" class="btn-del-photo" style="padding: 10px 14px; font-weight: 700; font-size: 13px;">
+              🗑️ Delete Batch
+            </button>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" id="btnCancelEditPurchase" class="btn-secondary" style="padding: 10px 16px; font-size: 13px;">
+                Cancel
+              </button>
+              <button type="submit" id="btnSaveEditPurchase" class="btn-royal" style="padding: 10px 20px; font-weight: 700; font-size: 13px;">
+                💾 Save Changes
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  </main>
+
+  <script src="/offline_db.js?v=20261023a"></script>
+  <script src="/app.js?v=20261023a"></script>
+</body>
+</html>
