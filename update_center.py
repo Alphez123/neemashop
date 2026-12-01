@@ -42,19 +42,22 @@ class UpdateCenter(QWidget):
         layout = QVBoxLayout(self.content)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(14)
+        self.content_layout = layout
 
         # Page Header
-        header_box = QVBoxLayout()
+        self.header_widget = QWidget()
+        header_box = QVBoxLayout(self.header_widget)
+        header_box.setContentsMargins(0, 0, 0, 0)
         header_box.setSpacing(2)
         h_title = QLabel("Software Update Center")
-        h_title.setStyleSheet("font-size: 20px; font-weight: 800; color: #0f172a;")
+        h_title.setStyleSheet("font-size: 20px; font-weight: 800; color: #0f172a; border: none;")
         h_title.setWordWrap(True)
         h_sub = QLabel("Check for new application releases, inspect release notes, and install updates")
-        h_sub.setStyleSheet("font-size: 12px; color: #64748b;")
+        h_sub.setStyleSheet("font-size: 12px; color: #64748b; border: none;")
         h_sub.setWordWrap(True)
         header_box.addWidget(h_title)
         header_box.addWidget(h_sub)
-        layout.addLayout(header_box)
+        layout.addWidget(self.header_widget)
 
         # Top Version Cards (Responsive 2-column Grid)
         cards_grid = QGridLayout()
@@ -72,9 +75,11 @@ class UpdateCenter(QWidget):
 
         # Action & Refresh Row
         actions_card = QFrame()
-        actions_card.setStyleSheet("background-color: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px;")
+        actions_card.setObjectName("ucActionsCard")
+        actions_card.setStyleSheet("QFrame#ucActionsCard { background-color: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; }")
         actions_layout = QVBoxLayout(actions_card)
-        actions_layout.setSpacing(10)
+        actions_layout.setContentsMargins(14, 12, 14, 12)
+        actions_layout.setSpacing(8)
 
         top_act_row = QHBoxLayout()
         top_act_row.setSpacing(10)
@@ -90,21 +95,23 @@ class UpdateCenter(QWidget):
             self.lbl_server_endpoint = QLabel(f"Update Server: {server_target}")
         else:
             self.lbl_server_endpoint = QLabel(f"Update Source: Local Folder ({server_target})")
-        self.lbl_server_endpoint.setStyleSheet("font-size: 11px; color: #64748b; font-weight: 500;")
+        self.lbl_server_endpoint.setStyleSheet("font-size: 11px; color: #64748b; font-weight: 500; border: none;")
         self.lbl_server_endpoint.setWordWrap(True)
         top_act_row.addWidget(self.lbl_server_endpoint, 1)
         actions_layout.addLayout(top_act_row)
 
         self.lbl_check_status = QLabel("Ready to check remote repository for updates.")
-        self.lbl_check_status.setStyleSheet("font-size: 12px; color: #059669; font-weight: 600;")
+        self.lbl_check_status.setStyleSheet("font-size: 12px; color: #059669; font-weight: 600; border: none;")
         self.lbl_check_status.setWordWrap(True)
         actions_layout.addWidget(self.lbl_check_status)
         layout.addWidget(actions_card)
 
         # What's New / Changelog Card
         whats_new_card = QFrame()
-        whats_new_card.setStyleSheet("background-color: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px;")
+        whats_new_card.setObjectName("ucWhatsNewCard")
+        whats_new_card.setStyleSheet("QFrame#ucWhatsNewCard { background-color: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; }")
         wn_layout = QVBoxLayout(whats_new_card)
+        wn_layout.setContentsMargins(14, 12, 14, 12)
         wn_layout.setSpacing(10)
 
         wn_hdr = QHBoxLayout()
@@ -152,16 +159,18 @@ class UpdateCenter(QWidget):
 
     def create_metric_card(self, title: str, val: str, sub: str) -> QFrame:
         card = QFrame()
-        card.setStyleSheet("background-color: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 12px;")
+        card.setObjectName("ucMetricCard")
+        card.setStyleSheet("QFrame#ucMetricCard { background-color: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; }")
         cl = QVBoxLayout(card)
+        cl.setContentsMargins(14, 12, 14, 12)
         cl.setSpacing(4)
         t = QLabel(title.upper())
-        t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748b;")
+        t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748b; border: none;")
         v = QLabel(val)
-        v.setStyleSheet("font-size: 20px; font-weight: 800; color: #0f172a;")
+        v.setStyleSheet("font-size: 20px; font-weight: 800; color: #0f172a; border: none;")
         v.setObjectName("cardVal")
         s = QLabel(sub)
-        s.setStyleSheet("font-size: 11px; color: #4338ca; font-weight: 600;")
+        s.setStyleSheet("font-size: 11px; color: #4338ca; font-weight: 600; border: none;")
         s.setObjectName("cardSub")
         cl.addWidget(t)
         cl.addWidget(v)

@@ -3,15 +3,17 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QFrame, QMessageBox, QApplication, QStackedWidget,
-    QWidget, QScrollArea, QSizePolicy, QGraphicsDropShadowEffect
+    QWidget, QScrollArea, QSizePolicy, QGraphicsDropShadowEffect, QMenu
 )
-from PySide6.QtCore import Qt, QRectF, QPointF, QSize, QEvent
+from PySide6.QtCore import Qt, QRectF, QPointF, QPoint, QSize, QEvent
 from PySide6.QtGui import (
     QIcon, QPixmap, QImage, QPainter, QPainterPath, QColor,
-    QPen, QLinearGradient, QRadialGradient, QFont
+    QPen, QLinearGradient, QRadialGradient, QFont, QAction
 )
 
 import bio_auth
+import app_config
+from update_center import UpdateCenter
 
 if getattr(sys, "frozen", False):
     ROOT_DIR = Path(sys.executable).resolve().parent
@@ -175,6 +177,24 @@ def draw_vector_icon(painter: QPainter, icon_name: str, rect: QRectF, color: QCo
         arr.lineTo(x + w * 0.63, y + h * 0.50)
         arr.lineTo(x + w * 0.45, y + h * 0.66)
         painter.drawPath(arr)
+
+    elif icon_name == "hamburger":
+        # Three horizontal rounded menu lines
+        line_pen = QPen(color, max(2.0, stroke_width), Qt.SolidLine, Qt.RoundCap)
+        painter.setPen(line_pen)
+        for fy in (0.27, 0.50, 0.73):
+            painter.drawLine(QPointF(x + w * 0.16, y + h * fy), QPointF(x + w * 0.84, y + h * fy))
+
+    elif icon_name == "refresh":
+        # Circular arrows refresh/update icon
+        arc_rect = QRectF(x + w * 0.18, y + h * 0.18, w * 0.64, h * 0.64)
+        painter.drawArc(arc_rect, 35 * 16, 265 * 16)
+        # Arrowhead at top-right arc tip
+        ah = QPainterPath()
+        ah.moveTo(x + w * 0.68, y + h * 0.16)
+        ah.lineTo(x + w * 0.83, y + h * 0.27)
+        ah.lineTo(x + w * 0.67, y + h * 0.34)
+        painter.drawPath(ah)
 
     painter.restore()
 
@@ -460,6 +480,29 @@ class AuthBackgroundCanvas(QWidget):
     - Left ~42% deep crimson panel with store-shelf depth glow and organic multi-layer S-wave boundary
     - Right ~58% soft blush rose-white background with translucent geometric accents and bottom-right crimson wave
     """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._corner_widget = None
+
+    def set_corner_widget(self, widget: QWidget):
+        """Pins a floating corner widget (such as the top-right 3-line menu button) cleanly."""
+        self._corner_widget = widget
+        widget.setParent(self)
+        self._position_corner_widget()
+        widget.raise_()
+        widget.show()
+
+    def _position_corner_widget(self):
+        if self._corner_widget:
+            margin_right = 24
+            margin_top = 18
+            x = max(8, self.width() - self._corner_widget.width() - margin_right)
+            self._corner_widget.move(x, margin_top)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._position_corner_widget()
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -597,6 +640,119 @@ class AuthBackgroundCanvas(QWidget):
         p.drawPath(br_wave_front)
 
 
+# ==================== CHECK FOR UPDATES POPOUT WINDOW ====================
+
+class UpdatePopupDialog(QDialog):
+    """
+    Modal popout window accessible from the login page's 3-line menu
+    so administrators can check and apply updates even before signing in.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Neema Shop — Check for Updates")
+        self.setModal(True)
+        self.resize(700, 700)
+        self.setMinimumSize(560, 520)
+        if LOGO_PATH.exists():
+            self.setWindowIcon(QIcon(str(LOGO_PATH)))
+
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #F8FAFC;
+                font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+            }
+            QFrame#popupHdr {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #53030B, stop:0.55 #7B0714, stop:1 #960D1D);
+                border: none;
+            }
+            QFrame#popupFooter {
+                background-color: #FFFFFF;
+                border-top: 1px solid #E2E8F0;
+            }
+            QPushButton#secondaryBtn {
+                background-color: #FFFFFF;
+                color: #334155;
+                font-weight: 600;
+                font-size: 12.5px;
+                border: 1.4px solid #CBD5E1;
+                border-radius: 8px;
+                padding: 8px 16px;
+            }
+            QPushButton#secondaryBtn:hover {
+                background-color: #FFF5F6;
+                border-color: #7B0714;
+                color: #7B0714;
+            }
+            QPushButton#closePopupBtn {
+                background-color: #7B0714;
+                color: #FFFFFF;
+                font-weight: 700;
+                font-size: 12.5px;
+                border: none;
+                border-radius: 8px;
+                padding: 8px 22px;
+            }
+            QPushButton#closePopupBtn:hover {
+                background-color: #960D1D;
+            }
+        """)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Branded crimson header bar
+        hdr = QFrame()
+        hdr.setObjectName("popupHdr")
+        hdr.setFixedHeight(64)
+        hl = QHBoxLayout(hdr)
+        hl.setContentsMargins(20, 0, 20, 0)
+        hl.setSpacing(12)
+
+        icon_box = VectorIconWidget("refresh", QColor("#FFFFFF"), icon_size=22, stroke_width=2.0)
+        icon_box.setFixedSize(26, 26)
+        hl.addWidget(icon_box, 0, Qt.AlignVCenter)
+
+        text_col = QVBoxLayout()
+        text_col.setSpacing(1)
+        text_col.setAlignment(Qt.AlignVCenter)
+        title = QLabel("Software Update Center")
+        title.setStyleSheet("font-size: 16px; font-weight: 800; color: #FFFFFF; background: transparent; border: none;")
+        sub = QLabel("Check for application releases & release notes before signing in")
+        sub.setStyleSheet("font-size: 11.5px; color: #FECDD3; background: transparent; border: none;")
+        text_col.addWidget(title)
+        text_col.addWidget(sub)
+        hl.addLayout(text_col, 1)
+
+        root.addWidget(hdr)
+
+        # Embedded live UpdateCenter (reuses core update flow without duplicate title)
+        self.update_widget = UpdateCenter(main=None)
+        if hasattr(self.update_widget, "header_widget"):
+            self.update_widget.header_widget.hide()
+        if hasattr(self.update_widget, "content_layout"):
+            self.update_widget.content_layout.setContentsMargins(16, 12, 16, 12)
+            self.update_widget.content_layout.setSpacing(10)
+        root.addWidget(self.update_widget, 1)
+
+        # Bottom Close footer bar
+        footer = QFrame()
+        footer.setObjectName("popupFooter")
+        fl = QHBoxLayout(footer)
+        fl.setContentsMargins(18, 10, 18, 10)
+        ver = app_config.load_version_info().get("version", "1.0.0")
+        ver_lbl = QLabel(f"Installed Build: v{ver}")
+        ver_lbl.setStyleSheet("font-size: 11.5px; color: #64748B; font-weight: 600; background: transparent; border: none;")
+        btn_close = QPushButton("Close")
+        btn_close.setObjectName("closePopupBtn")
+        btn_close.setCursor(Qt.PointingHandCursor)
+        btn_close.clicked.connect(self.accept)
+        fl.addWidget(ver_lbl)
+        fl.addStretch(1)
+        fl.addWidget(btn_close)
+        root.addWidget(footer)
+
+
 # ==================== MAIN AUTH DIALOG ====================
 
 class AuthDialog(QDialog):
@@ -689,6 +845,18 @@ class AuthDialog(QDialog):
                 border-color: #7B0714;
             }
             QPushButton#outlineCrimsonBtn:pressed {
+                background-color: #FCE8EB;
+            }
+            QPushButton#topHamburgerBtn {
+                background-color: #FFFFFF;
+                border: 1.3px solid #EED8DC;
+                border-radius: 12px;
+            }
+            QPushButton#topHamburgerBtn:hover {
+                background-color: #FFF5F6;
+                border-color: #8A1E2B;
+            }
+            QPushButton#topHamburgerBtn:pressed {
                 background-color: #FCE8EB;
             }
         """)
@@ -864,6 +1032,23 @@ class AuthDialog(QDialog):
         canvas_layout.addWidget(left_panel, 41)
         canvas_layout.addWidget(right_panel, 59)
 
+        # Top-right three-line menu button anchored on the full-screen canvas
+        self.btn_top_menu = QPushButton()
+        self.btn_top_menu.setObjectName("topHamburgerBtn")
+        self.btn_top_menu.setFixedSize(42, 42)
+        self.btn_top_menu.setCursor(Qt.PointingHandCursor)
+        self.btn_top_menu.setToolTip("Menu & Check for Updates")
+        self.btn_top_menu.setIcon(QIcon(make_icon_pixmap("hamburger", 20, QColor("#7B0714"), 2.1)))
+        self.btn_top_menu.setIconSize(QSize(20, 20))
+
+        menu_shadow = QGraphicsDropShadowEffect(self.btn_top_menu)
+        menu_shadow.setBlurRadius(20)
+        menu_shadow.setOffset(0, 4)
+        menu_shadow.setColor(QColor(100, 12, 24, 24))
+        self.btn_top_menu.setGraphicsEffect(menu_shadow)
+        self.btn_top_menu.clicked.connect(self.open_top_menu)
+        canvas.set_corner_widget(self.btn_top_menu)
+
         scroll.setWidget(canvas)
         root_layout.addWidget(scroll)
 
@@ -873,6 +1058,63 @@ class AuthDialog(QDialog):
             self.show_login_mode()
         else:
             self.show_register_mode()
+
+    def _build_top_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #FFFFFF;
+                border: 1.3px solid #EED8DC;
+                border-radius: 12px;
+                padding: 6px;
+                font-size: 13px;
+                color: #1F2937;
+            }
+            QMenu::item {
+                padding: 9px 18px 9px 14px;
+                border-radius: 8px;
+                font-weight: 600;
+            }
+            QMenu::item:selected {
+                background-color: #FDF0F2;
+                color: #7B0714;
+            }
+            QMenu::item:disabled {
+                color: #6B7280;
+                font-size: 11.5px;
+                font-weight: 500;
+            }
+            QMenu::separator {
+                height: 1px;
+                background: #EFE3E5;
+                margin: 5px 8px;
+            }
+        """)
+
+        act_check_updates = QAction("Check for Updates", self)
+        act_check_updates.setIcon(QIcon(make_icon_pixmap("refresh", 16, QColor("#7B0714"), 1.9)))
+        act_check_updates.triggered.connect(self.open_check_updates_dialog)
+        menu.addAction(act_check_updates)
+
+        menu.addSeparator()
+
+        ver = app_config.load_version_info().get("version", "1.0.0")
+        act_ver = QAction(f"Neema Shop v{ver}", self)
+        act_ver.setEnabled(False)
+        menu.addAction(act_ver)
+        return menu
+
+    def open_top_menu(self):
+        menu = self._build_top_menu()
+        hint = menu.sizeHint()
+        pos = self.btn_top_menu.mapToGlobal(
+            QPoint(self.btn_top_menu.width() - hint.width(), self.btn_top_menu.height() + 6)
+        )
+        menu.exec(pos)
+
+    def open_check_updates_dialog(self):
+        dlg = UpdatePopupDialog(self)
+        dlg.exec()
 
     def _update_segmented_tabs(self, active_tab: str):
         active_css = """
