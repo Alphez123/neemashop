@@ -6983,12 +6983,12 @@ if __name__ == "__main__":
     splash.show()
     app.processEvents()
 
-    # Allow startup animation with the three dots to display while loading
+    # Allow startup left-to-right progress line animation to complete while loading
     import time
     start_t = time.time()
     while time.time() - start_t < 1.3:
         app.processEvents()
-        time.sleep(0.02)
+        time.sleep(0.016)
 
     # 2. Loading complete -> Dissolve/close loading banner before showing Login page
     splash.close()

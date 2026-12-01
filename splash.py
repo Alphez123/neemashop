@@ -1,8 +1,9 @@
 import sys
+import time
 from pathlib import Path
 from PySide6.QtWidgets import QWidget, QApplication
-from PySide6.QtGui import QPixmap, QPainter, QColor, QGuiApplication, QPainterPath
-from PySide6.QtCore import Qt, QTimer, QRect, QPointF
+from PySide6.QtGui import QPixmap, QPainter, QColor, QGuiApplication, QPainterPath, QLinearGradient
+from PySide6.QtCore import Qt, QTimer, QRect, QRectF
 
 if getattr(sys, "frozen", False):
     ROOT_DIR = Path(sys.executable).resolve().parent
@@ -14,16 +15,17 @@ else:
 SPLASH_IMG = ROOT_DIR / "data" / "logo_splash.png"
 FALLBACK_IMG = ROOT_DIR / "pwa" / "static" / "icons" / "logo.png"
 
+
 class NeemaSplashScreen(QWidget):
     """
     Hovering 360x360 splash screen with a clean white background card
-    and three animated loading dots in brand maroon (#B51927).
+    and a smooth left-to-right loading progress line in brand maroon (#B51927).
     """
-    def __init__(self):
+    def __init__(self, duration_sec: float = 1.2):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.SplashScreen)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        
+
         # 360px x 360px compact size
         self.SPLASH_SIZE = 360
         self.setFixedSize(self.SPLASH_SIZE, self.SPLASH_SIZE)
@@ -46,16 +48,32 @@ class NeemaSplashScreen(QWidget):
             self.pixmap = self.pixmap.scaled(self.SPLASH_SIZE, self.SPLASH_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
         self.status_text = "Initializing Neema Shop..."
-        
-        # Three animated loading dots state
-        self.dot_phase = 0
-        self.anim_timer = QTimer(self)
-        self.anim_timer.timeout.connect(self._animate_dots)
-        self.anim_timer.start(180)  # Pulse every 180ms
 
-    def _animate_dots(self):
-        self.dot_phase = (self.dot_phase + 1) % 3
+        # Left-to-right smooth progress line state
+        self._duration_sec = max(0.2, float(duration_sec))
+        self._start_time = time.monotonic()
+        self.progress = 0.0
+        self._manual_progress = False
+
+        self.anim_timer = QTimer(self)
+        self.anim_timer.timeout.connect(self._animate_progress)
+        self.anim_timer.start(16)  # ~60fps smooth fill
+
+    def _animate_progress(self):
+        if self._manual_progress:
+            return
+        elapsed = time.monotonic() - self._start_time
+        t = min(1.0, max(0.0, elapsed / self._duration_sec))
+        # Smooth ease-out-cubic curve so the bar glides naturally left-to-right
+        self.progress = 1.0 - pow(1.0 - t, 3)
         self.update()
+
+    def set_progress(self, value: float):
+        """Sets explicit progress between 0.0 and 1.0."""
+        self._manual_progress = True
+        self.progress = min(1.0, max(0.0, float(value)))
+        self.update()
+        QApplication.processEvents()
 
     def set_status(self, text: str):
         self.status_text = text
@@ -98,30 +116,32 @@ class NeemaSplashScreen(QWidget):
 
         painter.setClipping(False)
 
-        # 4. Three loading dots at the bottom in #B51927
+        # 4. Left-to-right loading progress line at the bottom in #B51927
         painter.setPen(Qt.NoPen)
-        brand_color = QColor("#B51927")
-        center_x = self.width() // 2  # 180
-        base_y = 322
-        dot_spacing = 20
+        bar_width = 220.0
+        bar_height = 5.5
+        bar_x = (self.width() - bar_width) / 2.0
+        bar_y = 320.0
+        radius = bar_height / 2.0
 
-        dot_centers = [
-            center_x - dot_spacing,  # 160
-            center_x,                # 180
-            center_x + dot_spacing   # 200
-        ]
+        track_rect = QRectF(bar_x, bar_y, bar_width, bar_height)
+        track_path = QPainterPath()
+        track_path.addRoundedRect(track_rect, radius, radius)
 
-        for i, cx in enumerate(dot_centers):
-            if i == self.dot_phase:
-                # Active pulsing dot
-                col = QColor(brand_color)
-                col.setAlpha(255)
-                painter.setBrush(col)
-                # Subtle 2px lift when active
-                painter.drawEllipse(QPointF(cx, base_y - 2), 5.5, 5.5)
-            else:
-                # Inactive / soft dot
-                col = QColor(brand_color)
-                col.setAlpha(75)
-                painter.setBrush(col)
-                painter.drawEllipse(QPointF(cx, base_y), 4.2, 4.2)
+        # Soft rose/maroon track background
+        painter.setBrush(QColor(181, 25, 39, 42))
+        painter.drawPath(track_path)
+
+        # Active filling line from left to right
+        fill_w = bar_width * max(0.0, min(1.0, self.progress))
+        if fill_w > 0.5:
+            painter.save()
+            painter.setClipPath(track_path)
+            fill_rect = QRectF(bar_x, bar_y, fill_w, bar_height)
+            grad = QLinearGradient(bar_x, bar_y, bar_x + bar_width, bar_y)
+            grad.setColorAt(0.0, QColor("#9E1320"))
+            grad.setColorAt(0.65, QColor("#B51927"))
+            grad.setColorAt(1.0, QColor("#D42636"))
+            painter.setBrush(grad)
+            painter.drawRoundedRect(fill_rect, radius, radius)
+            painter.restore()
