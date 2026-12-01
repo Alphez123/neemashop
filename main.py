@@ -1633,12 +1633,14 @@ class ProductEditor(QDialog):
         self.setWindowTitle("Edit Product" if product else "Add New Product")
 
         screen = self.screen() if hasattr(self, "screen") and self.screen() else QApplication.primaryScreen()
-        avail_h = screen.availableGeometry().height() if screen else 720
-        dialog_max_h = max(380, min(650, int(avail_h * 0.88)))
+        avail_geo = screen.availableGeometry() if screen else None
+        avail_w = avail_geo.width() if avail_geo else 1280
+        avail_h = avail_geo.height() if avail_geo else 720
+        dialog_w = min(avail_w - 24, max(560, min(700, int(avail_w * 0.90))))
+        dialog_max_h = max(380, min(720, int(avail_h * 0.88)))
 
-        self.setFixedWidth(540)
+        self.setMinimumWidth(min(580, dialog_w))
         self.setMaximumHeight(dialog_max_h)
-        self.resize(540, dialog_max_h)
         
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(22, 16, 22, 16)
@@ -1646,8 +1648,10 @@ class ProductEditor(QDialog):
         
         t = QLabel("Edit Product Details" if product else "Add New Product to Catalog")
         t.setStyleSheet("font-size: 16px; font-weight: 700; color: #0f172a;")
+        t.setWordWrap(True)
         sub = QLabel("Configure product name, category, pack unit size, stock, and pricing")
         sub.setStyleSheet("font-size: 12px; color: #64748b; margin-bottom: 2px;")
+        sub.setWordWrap(True)
         root_layout.addWidget(t)
         root_layout.addWidget(sub)
 
@@ -1674,12 +1678,14 @@ class ProductEditor(QDialog):
         scroll_content = QWidget()
         scroll_content.setObjectName("productEditorScrollContent")
         scroll_layout = QVBoxLayout(scroll_content)
-        scroll_layout.setContentsMargins(2, 2, 8, 2)
+        scroll_layout.setContentsMargins(2, 2, 10, 2)
         scroll_layout.setSpacing(10)
         
         f = QFormLayout()
         f.setSpacing(10)
         f.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        f.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        f.setRowWrapPolicy(QFormLayout.DontWrapRows)
         
         self.name = QLineEdit()
         self.name.setPlaceholderText("Product name & size (e.g. Kabras Sugar 1KG)")
@@ -1756,25 +1762,35 @@ class ProductEditor(QDialog):
             self.stock_cost.setToolTip("Total cost paid for the initial stock. The system will divide this cost by units to generate the Buying Price (BP).")
             f.addRow("Cost of Stock:", self.stock_cost)
 
+            paid_box = QVBoxLayout()
+            paid_box.setSpacing(3)
             self.btn_paid_from_cash = QPushButton("💵 Initial Stock Paid with Money in Hand: NO")
             self.btn_paid_from_cash.setCheckable(True)
             self.btn_paid_from_cash.setCursor(Qt.PointingHandCursor)
+            self.paid_note = QLabel("Click above if paid from cash drawer (counts in Daily Sales)")
+            self.paid_note.setWordWrap(True)
             def update_editor_paid_style():
                 if self.btn_paid_from_cash.isChecked():
-                    self.btn_paid_from_cash.setText("✅ Initial Stock Paid with Money in Hand: YES (Counts in Daily Sales)")
+                    self.btn_paid_from_cash.setText("✅ Initial Stock Paid with Money in Hand: YES")
                     self.btn_paid_from_cash.setStyleSheet(
                         "background-color: #ecfdf5; color: #047857; font-weight: 700; "
                         "border: 2px solid #10b981; border-radius: 8px; padding: 6px 12px; font-size: 12px;"
                     )
+                    self.paid_note.setText("Counts toward stock spent in Daily Sales")
+                    self.paid_note.setStyleSheet("font-size: 11px; color: #047857; font-weight: 600;")
                 else:
-                    self.btn_paid_from_cash.setText("💵 Initial Stock Paid with Money in Hand: NO (Click if paid from cash drawer)")
+                    self.btn_paid_from_cash.setText("💵 Initial Stock Paid with Money in Hand: NO")
                     self.btn_paid_from_cash.setStyleSheet(
                         "background-color: #f8fafc; color: #64748b; font-weight: 600; "
                         "border: 1.5px dashed #cbd5e1; border-radius: 8px; padding: 6px 12px; font-size: 12px;"
                     )
+                    self.paid_note.setText("Click above if paid from cash drawer (counts in Daily Sales)")
+                    self.paid_note.setStyleSheet("font-size: 11px; color: #64748b; font-weight: 500;")
             self.btn_paid_from_cash.toggled.connect(lambda _: update_editor_paid_style())
             update_editor_paid_style()
-            f.addRow("Paid with Cash?:", self.btn_paid_from_cash)
+            paid_box.addWidget(self.btn_paid_from_cash)
+            paid_box.addWidget(self.paid_note)
+            f.addRow("Paid with Cash?:", paid_box)
 
         bp_box = QVBoxLayout()
         bp_box.setSpacing(3)
@@ -1782,6 +1798,7 @@ class ProductEditor(QDialog):
         if not product:
             self.bp_note = QLabel("💡 Auto-generated: Cost of Stock ÷ Units")
             self.bp_note.setStyleSheet("font-size: 11px; color: #64748b; font-weight: 500;")
+            self.bp_note.setWordWrap(True)
             bp_box.addWidget(self.bp_note)
         f.addRow("Buying Price (BP):", bp_box)
 
@@ -1811,6 +1828,10 @@ class ProductEditor(QDialog):
         b.accepted.connect(self.accept)
         b.rejected.connect(self.reject)
         root_layout.addWidget(b)
+
+        scroll_content.adjustSize()
+        preferred_h = scroll_content.sizeHint().height() + 165
+        self.resize(dialog_w, min(dialog_max_h, max(400, preferred_h)))
 
     def update_stock_pack_label(self):
         p = self.pack.value() if hasattr(self, "pack") else 1
