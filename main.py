@@ -803,6 +803,100 @@ class DecorativeWaveCard(QFrame):
         layout.addWidget(lbl)
 
 
+class DatePeriodFilterController:
+    """Coordinates toggling between a From/To range and a single specific date."""
+    def __init__(
+        self,
+        from_edit,
+        to_edit,
+        single_edit,
+        range_widgets,
+        single_widgets,
+        on_change,
+        single_btn=None,
+        active_color="#4f46e5",
+    ):
+        self.from_edit = from_edit
+        self.to_edit = to_edit
+        self.single_edit = single_edit
+        self.range_widgets = list(range_widgets)
+        self.single_widgets = list(single_widgets)
+        self.on_change = on_change
+        self.single_btn = single_btn
+        self.active_color = active_color
+        self.single_mode = False
+        self._saved_range = None
+
+        self.single_edit.dateChanged.connect(self._on_single_date_changed)
+        if self.single_btn is not None:
+            self.single_btn.toggled.connect(self._on_single_btn_toggled)
+        self._apply_visibility()
+
+    def _style_single_btn(self):
+        if self.single_btn is None:
+            return
+        if self.single_mode:
+            self.single_btn.setStyleSheet(
+                f"background-color: {self.active_color}; color: #ffffff; font-weight: 700; "
+                f"font-size: 11px; border: 1.5px solid {self.active_color}; border-radius: 7px; padding: 4px 10px;"
+            )
+        else:
+            self.single_btn.setStyleSheet(
+                "background-color: #ffffff; color: #334155; font-weight: 600; "
+                "font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 7px; padding: 4px 10px;"
+            )
+
+    def _apply_visibility(self):
+        for w in self.range_widgets:
+            w.setVisible(not self.single_mode)
+        for w in self.single_widgets:
+            w.setVisible(self.single_mode)
+        self._style_single_btn()
+
+    def _sync_range_to_single(self):
+        d = self.single_edit.date()
+        self.from_edit.blockSignals(True)
+        self.to_edit.blockSignals(True)
+        self.from_edit.setDate(d)
+        self.to_edit.setDate(d)
+        self.from_edit.blockSignals(False)
+        self.to_edit.blockSignals(False)
+
+    def _on_single_date_changed(self):
+        if self.single_mode:
+            self._sync_range_to_single()
+            if self.on_change:
+                self.on_change()
+
+    def _on_single_btn_toggled(self, checked):
+        self.set_single_mode(checked, trigger_change=True)
+
+    def set_single_mode(self, enabled: bool, trigger_change: bool = False, restore_range: bool = True):
+        enabled = bool(enabled)
+        if enabled and not self.single_mode:
+            self._saved_range = (self.from_edit.date(), self.to_edit.date())
+        elif not enabled and self.single_mode and restore_range and self._saved_range is not None:
+            saved_from, saved_to = self._saved_range
+            self.from_edit.blockSignals(True)
+            self.to_edit.blockSignals(True)
+            self.from_edit.setDate(saved_from)
+            self.to_edit.setDate(saved_to)
+            self.from_edit.blockSignals(False)
+            self.to_edit.blockSignals(False)
+            self._saved_range = None
+
+        self.single_mode = enabled
+        if self.single_btn is not None:
+            self.single_btn.blockSignals(True)
+            self.single_btn.setChecked(self.single_mode)
+            self.single_btn.blockSignals(False)
+        if self.single_mode:
+            self._sync_range_to_single()
+        self._apply_visibility()
+        if trigger_change and self.on_change:
+            self.on_change()
+
+
 class Dashboard(QWidget):
     def __init__(self, main):
         super().__init__()
@@ -930,10 +1024,22 @@ class Dashboard(QWidget):
         self.btn_all.setProperty("active", "false")
         self.btn_all.clicked.connect(self.select_all_time)
         row1.addWidget(self.btn_all)
+
+        self.btn_custom = QPushButton("📆 Custom Range")
+        self.btn_custom.setCursor(Qt.PointingHandCursor)
+        self.btn_custom.setProperty("active", "false")
+        self.btn_custom.clicked.connect(self.select_custom_range)
+        row1.addWidget(self.btn_custom)
+
+        self.btn_single_date = QPushButton("📌 Specific Date")
+        self.btn_single_date.setCursor(Qt.PointingHandCursor)
+        self.btn_single_date.setProperty("active", "false")
+        self.btn_single_date.clicked.connect(self.select_single_date)
+        row1.addWidget(self.btn_single_date)
         row1.addStretch()
         filter_layout.addLayout(row1)
 
-        # Row 2: Custom From / To
+        # Row 2: Custom From / To OR Single Specific Date
         row2 = QHBoxLayout()
         row2.setSpacing(10)
 
@@ -973,6 +1079,17 @@ class Dashboard(QWidget):
         self.dt_to.setStyleSheet(date_style)
         row2.addWidget(self.dt_to)
 
+        lbl_single = QLabel("Specific Date:")
+        lbl_single.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        row2.addWidget(lbl_single)
+
+        self.dt_single = QDateEdit(QDate.currentDate())
+        self.dt_single.setCalendarPopup(True)
+        self.dt_single.setDisplayFormat("dd/MM/yyyy")
+        self.dt_single.setFixedWidth(125)
+        self.dt_single.setStyleSheet(date_style)
+        row2.addWidget(self.dt_single)
+
         self.btn_apply = QPushButton("⚡ Apply")
         self.btn_apply.setCursor(Qt.PointingHandCursor)
         self.btn_apply.setStyleSheet("""
@@ -997,6 +1114,15 @@ class Dashboard(QWidget):
         row2.addStretch()
         filter_layout.addLayout(row2)
 
+        self.date_ctrl = DatePeriodFilterController(
+            self.dt_from,
+            self.dt_to,
+            self.dt_single,
+            [lbl_from, self.dt_from, lbl_to, self.dt_to],
+            [lbl_single, self.dt_single],
+            self.render_chart_and_table,
+            active_color="#8B0014",
+        )
         self.set_active_button("7days")
         chart_card_layout.addWidget(filter_container)
 
@@ -1038,6 +1164,7 @@ class Dashboard(QWidget):
         outer_layout.addWidget(self.scroll)
 
     def select_7days(self):
+        self.date_ctrl.set_single_mode(False, restore_range=False)
         today = QDate.currentDate()
         self.dt_from.setDate(today.addDays(-6))
         self.dt_to.setDate(today)
@@ -1045,6 +1172,7 @@ class Dashboard(QWidget):
         self.render_chart_and_table()
 
     def select_this_month(self):
+        self.date_ctrl.set_single_mode(False, restore_range=False)
         today = QDate.currentDate()
         self.dt_from.setDate(QDate(today.year(), today.month(), 1))
         self.dt_to.setDate(today)
@@ -1052,6 +1180,7 @@ class Dashboard(QWidget):
         self.render_chart_and_table()
 
     def select_all_time(self):
+        self.date_ctrl.set_single_mode(False, restore_range=False)
         c = conn()
         first_row = c.execute("SELECT MIN(sales_date) as first_d FROM daily_sales").fetchone()
         c.close()
@@ -1065,21 +1194,37 @@ class Dashboard(QWidget):
         self.set_active_button("all")
         self.render_chart_and_table()
 
-    def apply_custom_filter(self):
+    def select_custom_range(self):
+        self.date_ctrl.set_single_mode(False)
         self.set_active_button("custom")
         self.render_chart_and_table()
 
-    def set_active_button(self, mode):
-        self.btn_7days.setProperty("active", "true" if mode == "7days" else "false")
-        self.btn_month.setProperty("active", "true" if mode == "month" else "false")
-        self.btn_all.setProperty("active", "true" if mode == "all" else "false")
+    def select_single_date(self):
+        self.set_active_button("single")
+        self.date_ctrl.set_single_mode(True, trigger_change=True)
 
+    def apply_custom_filter(self):
+        if self.date_ctrl.single_mode:
+            self.date_ctrl._sync_range_to_single()
+            self.set_active_button("single")
+        else:
+            self.set_active_button("custom")
+        self.render_chart_and_table()
+
+    def set_active_button(self, mode):
         active_style = "background-color: #8B0014; color: #ffffff; font-weight: 700; font-size: 12px; border: 1.5px solid #8B0014; border-radius: 7px; padding: 6px 14px;"
         inactive_style = "background-color: #ffffff; color: #334155; font-weight: 600; font-size: 12px; border: 1.5px solid #cbd5e1; border-radius: 7px; padding: 6px 14px;"
-
-        self.btn_7days.setStyleSheet(active_style if mode == "7days" else inactive_style)
-        self.btn_month.setStyleSheet(active_style if mode == "month" else inactive_style)
-        self.btn_all.setStyleSheet(active_style if mode == "all" else inactive_style)
+        buttons = [
+            ("7days", self.btn_7days),
+            ("month", self.btn_month),
+            ("all", self.btn_all),
+            ("custom", self.btn_custom),
+            ("single", self.btn_single_date),
+        ]
+        for key, btn in buttons:
+            is_active = (mode == key)
+            btn.setProperty("active", "true" if is_active else "false")
+            btn.setStyleSheet(active_style if is_active else inactive_style)
 
     def refresh(self):
         self.render_chart_and_table()
@@ -3717,6 +3862,11 @@ class Purchases(QWidget):
         btn_all_time.setStyleSheet("padding: 4px 10px; font-size: 11px; font-weight: 600;")
         btn_all_time.clicked.connect(self.set_all_time_filter)
         df_row1.addWidget(btn_all_time)
+
+        self.btn_purchases_single = QPushButton("📌 Specific Date")
+        self.btn_purchases_single.setCheckable(True)
+        self.btn_purchases_single.setCursor(Qt.PointingHandCursor)
+        df_row1.addWidget(self.btn_purchases_single)
         df_row1.addStretch()
         df_layout.addLayout(df_row1)
 
@@ -3744,8 +3894,28 @@ class Purchases(QWidget):
         self.purchases_to.setFixedWidth(115)
         self.purchases_to.dateChanged.connect(self.filter_table)
         df_row2.addWidget(self.purchases_to)
+
+        lbl_single = QLabel("Specific Date:")
+        lbl_single.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        df_row2.addWidget(lbl_single)
+
+        self.purchases_single = QDateEdit(QDate.currentDate())
+        self.purchases_single.setCalendarPopup(True)
+        self.purchases_single.setDisplayFormat("dd/MM/yyyy")
+        self.purchases_single.setFixedWidth(125)
+        df_row2.addWidget(self.purchases_single)
         df_row2.addStretch()
         df_layout.addLayout(df_row2)
+
+        self.purchases_date_ctrl = DatePeriodFilterController(
+            self.purchases_from,
+            self.purchases_to,
+            self.purchases_single,
+            [lbl_from, self.purchases_from, lbl_to, self.purchases_to],
+            [lbl_single, self.purchases_single],
+            self.filter_table,
+            single_btn=self.btn_purchases_single,
+        )
 
         self.lbl_purchases_period_info = QLabel("Showing stock bought from 26/10/2026 to current date")
         self.lbl_purchases_period_info.setStyleSheet("font-size: 11px; color: #059669; font-weight: 600;")
@@ -4085,6 +4255,8 @@ class Purchases(QWidget):
 
     def reset_filter_dates(self):
         if hasattr(self, "purchases_from") and hasattr(self, "purchases_to"):
+            if hasattr(self, "purchases_date_ctrl"):
+                self.purchases_date_ctrl.set_single_mode(False, restore_range=False)
             self.purchases_from.blockSignals(True)
             self.purchases_to.blockSignals(True)
             self.purchases_from.setDate(QDate(2026, 10, 26))
@@ -4095,6 +4267,8 @@ class Purchases(QWidget):
 
     def set_all_time_filter(self):
         if hasattr(self, "purchases_from") and hasattr(self, "purchases_to"):
+            if hasattr(self, "purchases_date_ctrl"):
+                self.purchases_date_ctrl.set_single_mode(False, restore_range=False)
             self.purchases_from.blockSignals(True)
             self.purchases_to.blockSignals(True)
             self.purchases_from.setDate(QDate(2020, 1, 1))
@@ -4127,8 +4301,12 @@ class Purchases(QWidget):
         total_units_filtered = sum(r["qty"] for r in filtered if r["qty"])
 
         if hasattr(self, "lbl_purchases_period_info"):
+            if from_str and to_str and from_str == to_str:
+                period_desc = f"on <b>{from_disp}</b>"
+            else:
+                period_desc = f"from <b>{from_disp}</b> to <b>{to_disp}</b>"
             self.lbl_purchases_period_info.setText(
-                f"Showing stock bought from <b>{from_disp}</b> to <b>{to_disp}</b> • Total: <b>{money(total_filtered)}</b> ({len(filtered)} batches, {total_units_filtered:g} units)"
+                f"Showing stock bought {period_desc} • Total: <b>{money(total_filtered)}</b> ({len(filtered)} batches, {total_units_filtered:g} units)"
             )
 
         if hasattr(self, "lbl_log_summary"):
@@ -4995,17 +5173,22 @@ class Reports(QWidget):
         bar_layout.setSpacing(8)
 
         self.preset = QComboBox()
-        self.preset.addItems(["Last 7 Days", "This Month", "Day 1 to Today", "Custom Range"])
-        self.preset.currentIndexChanged.connect(self.refresh)
+        self.preset.addItems(["Last 7 Days", "This Month", "Day 1 to Today", "Specific Date", "Custom Range"])
+        self.preset.currentIndexChanged.connect(self.on_preset_changed)
+
+        self.btn_reports_single = QPushButton("📌 Specific Date")
+        self.btn_reports_single.setCheckable(True)
+        self.btn_reports_single.setCursor(Qt.PointingHandCursor)
 
         self.start = QDateEdit(QDate.currentDate().addDays(-6))
         self.end = QDateEdit(QDate.currentDate())
-        self.start.setCalendarPopup(True)
-        self.end.setCalendarPopup(True)
-        self.start.setDisplayFormat("dd/MM/yyyy")
-        self.end.setDisplayFormat("dd/MM/yyyy")
-        self.start.setFixedWidth(115)
-        self.end.setFixedWidth(115)
+        self.reports_single = QDateEdit(QDate.currentDate())
+        for de in (self.start, self.end, self.reports_single):
+            de.setCalendarPopup(True)
+            de.setDisplayFormat("dd/MM/yyyy")
+            de.setFixedWidth(120)
+        self.start.dateChanged.connect(self.on_custom_range_edited)
+        self.end.dateChanged.connect(self.on_custom_range_edited)
 
         go = QPushButton("🔄 Refresh")
         go.setObjectName("secondaryBtn")
@@ -5017,11 +5200,14 @@ class Reports(QWidget):
         from_lbl.setStyleSheet("font-weight: 600; color: #475569;")
         to_lbl = QLabel("To:")
         to_lbl.setStyleSheet("font-weight: 600; color: #475569;")
+        single_lbl = QLabel("Specific Date:")
+        single_lbl.setStyleSheet("font-weight: 600; color: #475569;")
 
         bar_row1 = QHBoxLayout()
         bar_row1.setSpacing(10)
         bar_row1.addWidget(period_lbl)
         bar_row1.addWidget(self.preset)
+        bar_row1.addWidget(self.btn_reports_single)
         bar_row1.addStretch()
         bar_layout.addLayout(bar_row1)
 
@@ -5031,9 +5217,21 @@ class Reports(QWidget):
         bar_row2.addWidget(self.start)
         bar_row2.addWidget(to_lbl)
         bar_row2.addWidget(self.end)
+        bar_row2.addWidget(single_lbl)
+        bar_row2.addWidget(self.reports_single)
         bar_row2.addWidget(go)
         bar_row2.addStretch()
         bar_layout.addLayout(bar_row2)
+
+        self.reports_date_ctrl = DatePeriodFilterController(
+            self.start,
+            self.end,
+            self.reports_single,
+            [from_lbl, self.start, to_lbl, self.end],
+            [single_lbl, self.reports_single],
+            self._on_date_ctrl_change,
+            single_btn=self.btn_reports_single,
+        )
         layout.addWidget(bar_card)
 
         self.cards = [
@@ -5069,6 +5267,32 @@ class Reports(QWidget):
         self.scroll.setWidget(self.content)
         outer_layout.addWidget(self.scroll)
 
+    def on_preset_changed(self, idx):
+        if hasattr(self, "reports_date_ctrl"):
+            if idx == 3:
+                self.reports_date_ctrl.set_single_mode(True, trigger_change=False)
+            else:
+                self.reports_date_ctrl.set_single_mode(False, trigger_change=False, restore_range=(idx == 4))
+        self.refresh()
+
+    def _on_date_ctrl_change(self):
+        self.preset.blockSignals(True)
+        if self.reports_date_ctrl.single_mode:
+            self.preset.setCurrentIndex(3)
+        elif self.preset.currentIndex() == 3:
+            self.preset.setCurrentIndex(4)
+        self.preset.blockSignals(False)
+        self.refresh()
+
+    def on_custom_range_edited(self):
+        if hasattr(self, "reports_date_ctrl") and self.reports_date_ctrl.single_mode:
+            return
+        if self.preset.currentIndex() != 4:
+            self.preset.blockSignals(True)
+            self.preset.setCurrentIndex(4)
+            self.preset.blockSignals(False)
+        self.refresh()
+
     def refresh(self):
         today = date.today()
         idx = self.preset.currentIndex()
@@ -5086,12 +5310,21 @@ class Reports(QWidget):
             else:
                 s = today.replace(day=1)
             e = today
+        elif idx == 3:
+            s = self.reports_single.date().toPython()
+            e = s
         else:
             s = self.start.date().toPython()
             e = self.end.date().toPython()
+            if s > e:
+                s, e = e, s
 
+        self.start.blockSignals(True)
+        self.end.blockSignals(True)
         self.start.setDate(QDate(s.year, s.month, s.day))
         self.end.setDate(QDate(e.year, e.month, e.day))
+        self.start.blockSignals(False)
+        self.end.blockSignals(False)
 
         sales = c.execute("""
             SELECT 
@@ -5889,6 +6122,11 @@ class CollectedMoney(QWidget):
         btn_reset_dates.setStyleSheet("padding: 4px 10px; font-size: 11px; font-weight: 600;")
         btn_reset_dates.clicked.connect(self.reset_filter_dates)
         filter_row1.addWidget(btn_reset_dates)
+
+        self.btn_cm_single = QPushButton("📌 Specific Date")
+        self.btn_cm_single.setCheckable(True)
+        self.btn_cm_single.setCursor(Qt.PointingHandCursor)
+        filter_row1.addWidget(self.btn_cm_single)
         filter_row1.addStretch()
         filter_layout.addLayout(filter_row1)
 
@@ -5916,8 +6154,28 @@ class CollectedMoney(QWidget):
         self.filter_to.setFixedWidth(115)
         self.filter_to.dateChanged.connect(self.refresh)
         filter_row2.addWidget(self.filter_to)
+
+        lbl_single = QLabel("Specific Date:")
+        lbl_single.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        filter_row2.addWidget(lbl_single)
+
+        self.filter_single = QDateEdit(QDate.currentDate())
+        self.filter_single.setCalendarPopup(True)
+        self.filter_single.setDisplayFormat("dd/MM/yyyy")
+        self.filter_single.setFixedWidth(125)
+        filter_row2.addWidget(self.filter_single)
         filter_row2.addStretch()
         filter_layout.addLayout(filter_row2)
+
+        self.cm_date_ctrl = DatePeriodFilterController(
+            self.filter_from,
+            self.filter_to,
+            self.filter_single,
+            [lbl_from, self.filter_from, lbl_to, self.filter_to],
+            [lbl_single, self.filter_single],
+            self.refresh,
+            single_btn=self.btn_cm_single,
+        )
 
         self.lbl_period_info = QLabel("Showing figures from 26/10/2026 to current date")
         self.lbl_period_info.setStyleSheet("font-size: 11px; color: #059669; font-weight: 600;")
@@ -6160,6 +6418,8 @@ class CollectedMoney(QWidget):
                 self.d.setDate(qd)
 
     def reset_filter_dates(self):
+        if hasattr(self, "cm_date_ctrl"):
+            self.cm_date_ctrl.set_single_mode(False, restore_range=False)
         self.filter_from.blockSignals(True)
         self.filter_to.blockSignals(True)
         self.filter_from.setDate(QDate(2026, 10, 26))
@@ -6175,8 +6435,12 @@ class CollectedMoney(QWidget):
 
         from_disp = self.filter_from.date().toString("dd/MM/yyyy") if hasattr(self, "filter_from") else "26/10/2026"
         to_disp = self.filter_to.date().toString("dd/MM/yyyy") if hasattr(self, "filter_to") else datetime.now().strftime("%d/%m/%Y")
+        is_single = (start_date == end_date)
         if hasattr(self, "lbl_period_info"):
-            self.lbl_period_info.setText(f"Showing figures from {from_disp} to {to_disp}")
+            if is_single:
+                self.lbl_period_info.setText(f"Showing figures for {from_disp}")
+            else:
+                self.lbl_period_info.setText(f"Showing figures from {from_disp} to {to_disp}")
 
         # 1. Total money collected in period
         tot_collected = c.execute("""
@@ -6200,8 +6464,9 @@ class CollectedMoney(QWidget):
         self.card_used_stock.set_value(money(tot_stock_used))
         self.card_balance.set_value(money(remaining))
 
-        self.card_total_collected.set_subtitle(f"Cash + M-Pesa ({from_disp[:5]} - {to_disp[:5]})")
-        self.card_used_stock.set_subtitle(f"Stock Purchases ({from_disp[:5]} - {to_disp[:5]})")
+        sub_range = from_disp[:5] if is_single else f"{from_disp[:5]} - {to_disp[:5]}"
+        self.card_total_collected.set_subtitle(f"Cash + M-Pesa ({sub_range})")
+        self.card_used_stock.set_subtitle(f"Stock Purchases ({sub_range})")
 
         if remaining >= 0:
             self.card_balance.set_subtitle("Positive Balance")

@@ -1137,6 +1137,11 @@ body {
   background: var(--royal-blue-light);
 }
 
+.btn-outline-royal.active {
+  background: var(--royal-blue);
+  color: #ffffff;
+}
+
 .btn-submit {
   width: 100%;
   padding: 13px;
@@ -2004,4 +2009,18 @@ body {
   padding: 6px 12px !important;
   font-size: 12px !important;
   font-weight: 600 !important;
+}
+
+.cm-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.cm-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }

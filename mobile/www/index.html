@@ -317,14 +317,21 @@
           <span class="cm-filter-title">Purchases Period Filter</span>
         </div>
         <div class="cm-filter-row">
-          <div class="cm-filter-field">
+          <div class="cm-filter-field" id="purchasesDateFromField">
             <label for="purchasesDateFrom">From Date:</label>
             <input type="date" id="purchasesDateFrom" class="form-input" value="2026-10-26">
           </div>
-          <div class="cm-filter-field">
+          <div class="cm-filter-field" id="purchasesDateToField">
             <label for="purchasesDateTo">To Date:</label>
             <input type="date" id="purchasesDateTo" class="form-input">
           </div>
+          <div class="cm-filter-field hidden" id="purchasesSingleDateField">
+            <label for="purchasesSingleDate">Specific Date:</label>
+            <input type="date" id="purchasesSingleDate" class="form-input">
+          </div>
+          <button type="button" id="btnSingleDatePurchasesFilter" class="btn-outline-royal cm-filter-btn" aria-pressed="false" style="padding: 8px 14px; font-size: 12px;">
+            📌 Specific Date
+          </button>
           <button type="button" id="btnResetPurchasesFilter" class="btn-outline-royal cm-filter-btn" style="padding: 8px 14px; font-size: 12px;">
             ↺ Reset (26/10/2026)
           </button>
@@ -378,16 +385,23 @@
               <span class="cm-filter-subtitle" id="cmPeriodLabel">Showing figures from 26/10/2026 to current date</span>
             </div>
           </div>
-          <button type="button" id="cmBtnResetDates" class="btn-secondary btn-sm">↺ Default (From 26/10/2026)</button>
+          <div class="cm-filter-actions">
+            <button type="button" id="cmBtnSingleDate" class="btn-outline-royal btn-sm" aria-pressed="false">📌 Specific Date</button>
+            <button type="button" id="cmBtnResetDates" class="btn-secondary btn-sm">↺ Default (From 26/10/2026)</button>
+          </div>
         </div>
         <div class="cm-filter-inputs">
-          <div class="cm-filter-field">
+          <div class="cm-filter-field" id="cmFilterStartField">
             <label for="cmFilterStartDate">From Date (Adjustable):</label>
             <input type="date" id="cmFilterStartDate" class="form-input" value="2026-10-26">
           </div>
-          <div class="cm-filter-field">
+          <div class="cm-filter-field" id="cmFilterEndField">
             <label for="cmFilterEndDate">To Date (Current Date):</label>
             <input type="date" id="cmFilterEndDate" class="form-input">
+          </div>
+          <div class="cm-filter-field hidden" id="cmFilterSingleField" style="grid-column: 1 / -1;">
+            <label for="cmFilterSpecificDate">Specific Date:</label>
+            <input type="date" id="cmFilterSpecificDate" class="form-input">
           </div>
         </div>
       </div>

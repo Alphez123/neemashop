@@ -484,6 +484,86 @@ function renderEntrySalesHistory(salesList) {
   });
 }
 
+function setupSingleDateFilter({
+  btn,
+  fromField,
+  toField,
+  singleField,
+  fromInput,
+  toInput,
+  singleInput,
+  onApply,
+  defaultFrom,
+  getDefaultTo
+}) {
+  let singleMode = false;
+  let savedRange = null;
+
+  function syncFromSingle() {
+    const val = (singleInput && singleInput.value) || getDefaultTo();
+    if (singleInput && !singleInput.value) singleInput.value = val;
+    if (fromInput) fromInput.value = val;
+    if (toInput) toInput.value = val;
+    return val;
+  }
+
+  function setSingleMode(enabled, { trigger = true, restore = true } = {}) {
+    enabled = Boolean(enabled);
+    if (enabled && !singleMode) {
+      savedRange = {
+        from: fromInput ? fromInput.value : defaultFrom,
+        to: toInput ? toInput.value : getDefaultTo()
+      };
+      if (singleInput && !singleInput.value) {
+        singleInput.value = (toInput && toInput.value) || getDefaultTo();
+      }
+    } else if (!enabled && singleMode && restore && savedRange) {
+      if (fromInput) fromInput.value = savedRange.from;
+      if (toInput) toInput.value = savedRange.to;
+      savedRange = null;
+    }
+
+    singleMode = enabled;
+    if (btn) {
+      btn.classList.toggle('active', singleMode);
+      btn.setAttribute('aria-pressed', singleMode ? 'true' : 'false');
+    }
+    if (fromField) fromField.classList.toggle('hidden', singleMode);
+    if (toField) toField.classList.toggle('hidden', singleMode);
+    if (singleField) singleField.classList.toggle('hidden', !singleMode);
+
+    if (singleMode) {
+      const val = syncFromSingle();
+      if (trigger && onApply) onApply(val, val);
+    } else if (trigger && onApply) {
+      onApply(fromInput ? fromInput.value : defaultFrom, toInput ? toInput.value : getDefaultTo());
+    }
+  }
+
+  if (btn) {
+    btn.addEventListener('click', () => setSingleMode(!singleMode, { trigger: true, restore: true }));
+  }
+  if (singleInput) {
+    singleInput.addEventListener('change', () => {
+      if (singleMode) {
+        const val = syncFromSingle();
+        if (onApply) onApply(val, val);
+      }
+    });
+  }
+
+  return {
+    isSingleMode: () => singleMode,
+    setSingleMode,
+    resetToRange: (fromVal, toVal, trigger = true) => {
+      savedRange = null;
+      if (fromInput) fromInput.value = fromVal;
+      if (toInput) toInput.value = toVal;
+      setSingleMode(false, { trigger, restore: false });
+    }
+  };
+}
+
 function filterAndRenderPurchases() {
   const fromInput = document.getElementById('purchasesDateFrom');
   const toInput = document.getElementById('purchasesDateTo');
@@ -511,7 +591,10 @@ function filterAndRenderPurchases() {
   }
 
   if (infoEl) {
-    infoEl.innerHTML = `Showing stock bought from <b>${formatDate(fromDate)}</b> to <b>${formatDate(toDate)}</b> • Period Total: <b>${formatMoney(periodTotal)}</b> (${filtered.length} batches, ${periodUnits} units)`;
+    const rangeDesc = (fromDate && toDate && fromDate === toDate)
+      ? `on <b>${formatDate(fromDate)}</b>`
+      : `from <b>${formatDate(fromDate)}</b> to <b>${formatDate(toDate)}</b>`;
+    infoEl.innerHTML = `Showing stock bought ${rangeDesc} • Period Total: <b>${formatMoney(periodTotal)}</b> (${filtered.length} batches, ${periodUnits} units)`;
   }
 
   renderPurchasesTable(filtered);
@@ -520,9 +603,12 @@ function filterAndRenderPurchases() {
 function initPurchasesDateFilter() {
   const fromInput = document.getElementById('purchasesDateFrom');
   const toInput = document.getElementById('purchasesDateTo');
+  const singleInput = document.getElementById('purchasesSingleDate');
+  const singleBtn = document.getElementById('btnSingleDatePurchasesFilter');
   const resetBtn = document.getElementById('btnResetPurchasesFilter');
   const allTimeBtn = document.getElementById('btnAllTimePurchasesFilter');
-  const todayStr = new Date().toISOString().split('T')[0];
+  const getTodayStr = () => new Date().toISOString().split('T')[0];
+  const todayStr = getTodayStr();
 
   if (toInput && !toInput.value) {
     toInput.value = todayStr;
@@ -530,6 +616,22 @@ function initPurchasesDateFilter() {
   if (fromInput && !fromInput.value) {
     fromInput.value = '2026-10-26';
   }
+  if (singleInput && !singleInput.value) {
+    singleInput.value = todayStr;
+  }
+
+  const singleCtrl = setupSingleDateFilter({
+    btn: singleBtn,
+    fromField: document.getElementById('purchasesDateFromField'),
+    toField: document.getElementById('purchasesDateToField'),
+    singleField: document.getElementById('purchasesSingleDateField'),
+    fromInput,
+    toInput,
+    singleInput,
+    onApply: () => filterAndRenderPurchases(),
+    defaultFrom: '2026-10-26',
+    getDefaultTo: getTodayStr
+  });
 
   if (fromInput) {
     fromInput.addEventListener('change', filterAndRenderPurchases);
@@ -540,17 +642,13 @@ function initPurchasesDateFilter() {
 
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
-      if (fromInput) fromInput.value = '2026-10-26';
-      if (toInput) toInput.value = todayStr;
-      filterAndRenderPurchases();
+      singleCtrl.resetToRange('2026-10-26', getTodayStr(), true);
     });
   }
 
   if (allTimeBtn) {
     allTimeBtn.addEventListener('click', () => {
-      if (fromInput) fromInput.value = '2020-01-01';
-      if (toInput) toInput.value = todayStr;
-      filterAndRenderPurchases();
+      singleCtrl.resetToRange('2020-01-01', getTodayStr(), true);
     });
   }
 }
@@ -2612,7 +2710,11 @@ async function loadCollectedMoney(reqStartDate, reqEndDate) {
   if (endInput && !endInput.value) endInput.value = endDate;
 
   if (periodLabel) {
-    periodLabel.textContent = `Showing figures from ${formatDateDMY(startDate)} to ${formatDateDMY(endDate)}`;
+    if (startDate && endDate && startDate === endDate) {
+      periodLabel.textContent = `Showing figures for ${formatDateDMY(startDate)}`;
+    } else {
+      periodLabel.textContent = `Showing figures from ${formatDateDMY(startDate)} to ${formatDateDMY(endDate)}`;
+    }
   }
 
   // 1. Offline read first if offline_db is available
@@ -2844,15 +2946,32 @@ function setupCollectedMoneyHandlers() {
   // Filter controls
   const startFilter = document.getElementById('cmFilterStartDate');
   const endFilter = document.getElementById('cmFilterEndDate');
+  const singleFilter = document.getElementById('cmFilterSpecificDate');
+  const singleFilterBtn = document.getElementById('cmBtnSingleDate');
   const resetFilterBtn = document.getElementById('cmBtnResetDates');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const getTodayStr = () => new Date().toISOString().slice(0, 10);
+  const today = getTodayStr();
   if (startFilter && !startFilter.value) startFilter.value = '2026-10-26';
   if (endFilter && !endFilter.value) endFilter.value = today;
+  if (singleFilter && !singleFilter.value) singleFilter.value = today;
+
+  const cmSingleCtrl = setupSingleDateFilter({
+    btn: singleFilterBtn,
+    fromField: document.getElementById('cmFilterStartField'),
+    toField: document.getElementById('cmFilterEndField'),
+    singleField: document.getElementById('cmFilterSingleField'),
+    fromInput: startFilter,
+    toInput: endFilter,
+    singleInput: singleFilter,
+    onApply: (fromVal, toVal) => loadCollectedMoney(fromVal, toVal),
+    defaultFrom: '2026-10-26',
+    getDefaultTo: getTodayStr
+  });
 
   if (startFilter) {
     startFilter.addEventListener('change', () => {
-      loadCollectedMoney(startFilter.value, endFilter ? endFilter.value : today);
+      loadCollectedMoney(startFilter.value, endFilter ? endFilter.value : getTodayStr());
     });
   }
 
@@ -2864,9 +2983,7 @@ function setupCollectedMoneyHandlers() {
 
   if (resetFilterBtn) {
     resetFilterBtn.addEventListener('click', () => {
-      if (startFilter) startFilter.value = '2026-10-26';
-      if (endFilter) endFilter.value = today;
-      loadCollectedMoney('2026-10-26', today);
+      cmSingleCtrl.resetToRange('2026-10-26', getTodayStr(), true);
     });
   }
 
