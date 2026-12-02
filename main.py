@@ -1151,12 +1151,12 @@ class Dashboard(QWidget):
                 mpesa_vals = [0.0, 0.0]
                 total_vals = [0.0, 0.0]
 
-        # Draw Matplotlib Chart matching user mockup
+        # Draw Matplotlib Chart with Cash (Blue), M-Pesa (Green), and Total Sales (Line)
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         ax.set_facecolor('#ffffff')
 
-        has_sales = any(v > 0 for v in total_vals)
+        has_sales = any(v > 0 for v in total_vals) or any(v > 0 for v in cash_vals) or any(v > 0 for v in mpesa_vals)
         if not has_sales:
             ax.text(0.5, 0.5, "No sales recorded for the selected date range",
                     ha='center', va='center', fontsize=12, color='#64748b', transform=ax.transAxes)
@@ -1167,16 +1167,20 @@ class Dashboard(QWidget):
         else:
             x = np.arange(len(dates_labels))
             n_dates = len(dates_labels)
-            w = 0.42 if n_dates > 1 else 0.3
+            w = 0.35 if n_dates > 1 else 0.25
 
-            # 1. Daily Sales Bars (Deep Maroon #800816 matching mockup)
-            ax.bar(x, total_vals, width=w, color='#800816', label='Daily Sales', alpha=0.95, zorder=2)
+            # 1. Bar 1: Cash Sales (Blue)
+            ax.bar(x - w / 2, cash_vals, width=w, color='#2563eb', label='Cash Sales (Blue)', alpha=0.92, zorder=2)
 
-            # 2. Sales Trend Line (Vibrant Red #E11D48 with circular markers matching mockup)
+            # 2. Bar 2: M-Pesa Sales (Green)
+            ax.bar(x + w / 2, mpesa_vals, width=w, color='#10b981', label='M-Pesa Sales (Green)', alpha=0.92, zorder=2)
+
+            # 3. Line Graph: Total Sales per Day
             lwidth = 2.4 if n_dates <= 30 else 2.0
-            msize = 4.8 if n_dates <= 20 else (3.5 if n_dates <= 45 else 2.5)
-            ax.plot(x, total_vals, color='#E11D48', marker='o', linewidth=lwidth, markersize=msize,
-                    label='Sales Trend', markeredgecolor='#E11D48', markerfacecolor='#E11D48', zorder=3)
+            msize = 5.0 if n_dates <= 20 else (3.8 if n_dates <= 45 else 2.8)
+            ax.plot(x, total_vals, color='#4f46e5', marker='o', linewidth=lwidth, markersize=msize,
+                    label='Total Sales (Line)', markeredgecolor='#ffffff', markeredgewidth=1.0,
+                    markerfacecolor='#4f46e5', zorder=3)
 
             # Dynamic date label sizing and rotation so labels never stack together
             if n_dates <= 8:
@@ -1224,7 +1228,7 @@ class Dashboard(QWidget):
                 color='#334155'
             )
 
-            max_val = max(total_vals)
+            max_val = max(max(total_vals), max(cash_vals), max(mpesa_vals))
             ax.set_ylim(0, max_val * 1.25 if max_val > 0 else 1000)
 
             def currency_fmt(val, pos):
@@ -1237,15 +1241,16 @@ class Dashboard(QWidget):
             ax.yaxis.set_major_formatter(currency_fmt)
             ax.tick_params(axis='y', colors='#64748b', labelsize=9)
 
-            # Clean styling matching mockup
+            # Clean styling
             ax.grid(axis='y', linestyle='--', alpha=0.35, color='#cbd5e1', zorder=1)
             ax.spines['top'].set_visible(False)
             ax.spines['right'].set_visible(False)
             ax.spines['left'].set_visible(False)
             ax.spines['bottom'].set_color('#e2e8f0')
 
-            # Legend at top right matching mockup
-            ax.legend(loc='upper right', frameon=False, fontsize=9.5, labelcolor='#334155', ncol=2)
+            # Legend cleanly above plot area on single row
+            ax.legend(loc='upper right', frameon=True, facecolor='#ffffff', edgecolor='#e2e8f0',
+                      fontsize=9, labelcolor='#334155', ncol=3)
 
         self.fig.tight_layout()
         self.canvas.draw()
