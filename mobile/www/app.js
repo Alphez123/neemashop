@@ -591,10 +591,23 @@ function filterAndRenderPurchases() {
   }
 
   if (infoEl) {
-    const rangeDesc = (fromDate && toDate && fromDate === toDate)
+    const isSingle = Boolean(fromDate && toDate && fromDate === toDate);
+    const rangeDesc = isSingle
       ? `on <b>${formatDate(fromDate)}</b>`
       : `from <b>${formatDate(fromDate)}</b> to <b>${formatDate(toDate)}</b>`;
-    infoEl.innerHTML = `Showing stock bought ${rangeDesc} • Period Total: <b>${formatMoney(periodTotal)}</b> (${filtered.length} batches, ${periodUnits} units)`;
+    let avgHtml = '';
+    if (!isSingle && fromDate && toDate) {
+      let effFrom = fromDate;
+      if (fromDate === '2020-01-01' && filtered.length > 0) {
+        const dates = filtered.map((p) => (p.date || '').slice(0, 10)).filter(Boolean).sort();
+        if (dates.length > 0) effFrom = dates[0];
+      }
+      const d1 = new Date(effFrom + 'T00:00:00');
+      const d2 = new Date(toDate + 'T00:00:00');
+      const days = Math.max(1, Math.round((d2 - d1) / 86400000) + 1);
+      avgHtml = ` • Avg/Day: <b>${formatMoney(periodTotal / days)}</b>`;
+    }
+    infoEl.innerHTML = `Showing stock bought ${rangeDesc} • Period Total: <b>${formatMoney(periodTotal)}</b>${avgHtml} (${filtered.length} batches, ${periodUnits} units)`;
   }
 
   renderPurchasesTable(filtered);

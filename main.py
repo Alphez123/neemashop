@@ -4303,10 +4303,23 @@ class Purchases(QWidget):
         if hasattr(self, "lbl_purchases_period_info"):
             if from_str and to_str and from_str == to_str:
                 period_desc = f"on <b>{from_disp}</b>"
+                avg_str = ""
             else:
                 period_desc = f"from <b>{from_disp}</b> to <b>{to_disp}</b>"
+                avg_str = ""
+                if from_str and to_str:
+                    eff_from = from_str
+                    if from_str == "2020-01-01" and filtered:
+                        dates_in_filtered = [str(r["purchase_date"] or "")[:10] for r in filtered if r["purchase_date"]]
+                        if dates_in_filtered:
+                            eff_from = min(dates_in_filtered)
+                    d1 = date.fromisoformat(eff_from)
+                    d2 = date.fromisoformat(to_str)
+                    period_days = max(1, (d2 - d1).days + 1)
+                    avg_per_day = total_filtered / period_days
+                    avg_str = f" • Avg/Day: <b>{money(avg_per_day)}</b>"
             self.lbl_purchases_period_info.setText(
-                f"Showing stock bought {period_desc} • Total: <b>{money(total_filtered)}</b> ({len(filtered)} batches, {total_units_filtered:g} units)"
+                f"Showing stock bought {period_desc} • Total: <b>{money(total_filtered)}</b>{avg_str} ({len(filtered)} batches, {total_units_filtered:g} units)"
             )
 
         if hasattr(self, "lbl_log_summary"):
@@ -5164,7 +5177,7 @@ class Reports(QWidget):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(14)
 
-        layout.addWidget(PageHeader("Financial & Performance Reports", "Compare total aggregate sales against business expenses to determine net profit"))
+        layout.addWidget(PageHeader("Financial & Performance Reports", "Compare total aggregate sales, expenses, and daily stock purchases to determine net profit"))
 
         bar_card = QFrame()
         bar_card.setObjectName("filterCard")
@@ -5239,7 +5252,9 @@ class Reports(QWidget):
             Card("Cash Portion", "KSh 0.00", accent="emerald", subtitle="Physical"),
             Card("M-Pesa Portion", "KSh 0.00", accent="mpesa", subtitle="Mobile"),
             Card("Total Expenses", "KSh 0.00", accent="rose", subtitle="Period Outflow"),
-            Card("Net Margin", "KSh 0.00", accent="cyan", subtitle="After Expenses")
+            Card("Net Margin", "KSh 0.00", accent="cyan", subtitle="After Expenses"),
+            Card("Total Stock Bought", "KSh 0.00", accent="amber", subtitle="Period Stock"),
+            Card("Avg Stock Bought / Day", "KSh 0.00", accent="purple", subtitle="Daily Average"),
         ]
 
         cards_grid = QGridLayout()
@@ -5249,7 +5264,9 @@ class Reports(QWidget):
         cards_grid.addWidget(self.cards[4], 0, 1)
         cards_grid.addWidget(self.cards[1], 1, 0)
         cards_grid.addWidget(self.cards[2], 1, 1)
-        cards_grid.addWidget(self.cards[3], 2, 0, 1, 2)
+        cards_grid.addWidget(self.cards[3], 2, 0)
+        cards_grid.addWidget(self.cards[5], 2, 1)
+        cards_grid.addWidget(self.cards[6], 3, 0, 1, 2)
         layout.addLayout(cards_grid)
 
         table_header = QLabel("Daily Performance Breakdown")
@@ -5257,8 +5274,8 @@ class Reports(QWidget):
         table_header.setWordWrap(True)
         layout.addWidget(table_header)
 
-        self.t = PageTable(0, 5)
-        self.t.setHorizontalHeaderLabels(["Date", "Cash Sales", "M-Pesa Sales", "Total Sales", "Expenses"])
+        self.t = PageTable(0, 6)
+        self.t.setHorizontalHeaderLabels(["Date", "Cash Sales", "M-Pesa Sales", "Total Sales", "Expenses", "Stock Bought"])
         self.t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.t.setAlternatingRowColors(True)
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -5335,18 +5352,44 @@ class Reports(QWidget):
             WHERE sales_date BETWEEN ? AND ?
         """, (s.isoformat(), e.isoformat())).fetchone()
         exp = c.execute("SELECT COALESCE(SUM(amount),0) x FROM expenses WHERE expense_date BETWEEN ? AND ?", (s.isoformat(), e.isoformat())).fetchone()["x"]
-        rows = c.execute("""SELECT d.sales_date, (d.cash + COALESCE(d.stock_spent, 0)) AS cash, d.mpesa, d.total,
-        COALESCE((SELECT SUM(amount) FROM expenses x WHERE x.expense_date=d.sales_date),0) ex
-        FROM daily_sales d WHERE d.sales_date BETWEEN ? AND ? ORDER BY d.sales_date DESC""", (s.isoformat(), e.isoformat())).fetchall()
+        stock_agg = c.execute("""
+            SELECT COALESCE(SUM(total), 0) AS total_stock,
+                   COUNT(DISTINCT purchase_date) AS active_days
+            FROM purchases
+            WHERE purchase_date BETWEEN ? AND ?
+        """, (s.isoformat(), e.isoformat())).fetchone()
+        total_stock = float(stock_agg["total_stock"] or 0.0)
+        active_stock_days = int(stock_agg["active_days"] or 0)
+        num_days = max(1, (e - s).days + 1)
+        avg_stock_per_day = total_stock / num_days
+
+        rows = c.execute("""
+            SELECT
+                dt AS sales_date,
+                COALESCE((SELECT SUM(d.cash + COALESCE(d.stock_spent, 0)) FROM daily_sales d WHERE d.sales_date = dt), 0) AS cash,
+                COALESCE((SELECT SUM(d.mpesa) FROM daily_sales d WHERE d.sales_date = dt), 0) AS mpesa,
+                COALESCE((SELECT SUM(d.total) FROM daily_sales d WHERE d.sales_date = dt), 0) AS total,
+                COALESCE((SELECT SUM(x.amount) FROM expenses x WHERE x.expense_date = dt), 0) AS ex,
+                COALESCE((SELECT SUM(p.total) FROM purchases p WHERE p.purchase_date = dt), 0) AS stock_bought
+            FROM (
+                SELECT sales_date AS dt FROM daily_sales WHERE sales_date BETWEEN ? AND ?
+                UNION
+                SELECT expense_date AS dt FROM expenses WHERE expense_date BETWEEN ? AND ?
+                UNION
+                SELECT purchase_date AS dt FROM purchases WHERE purchase_date BETWEEN ? AND ?
+            )
+            ORDER BY dt DESC
+        """, (s.isoformat(), e.isoformat(), s.isoformat(), e.isoformat(), s.isoformat(), e.isoformat())).fetchall()
         c.close()
 
-        vals = [sales["total"], sales["cash"], sales["mp"], exp, sales["total"] - exp]
+        vals = [sales["total"], sales["cash"], sales["mp"], exp, sales["total"] - exp, total_stock, avg_stock_per_day]
         for card, v in zip(self.cards, vals):
             card.value.setText(money(v))
+        self.cards[6].set_subtitle(f"{num_days}d ({active_stock_days} active)" if num_days > 1 else "Selected Day")
 
         self.t.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            vals = [r["sales_date"], money(r["cash"]), money(r["mpesa"]), money(r["total"]), money(r["ex"])]
+            vals = [r["sales_date"], money(r["cash"]), money(r["mpesa"]), money(r["total"]), money(r["ex"]), money(r["stock_bought"])]
             for j, v in enumerate(vals):
                 item = QTableWidgetItem(str(v))
                 if j > 0:
