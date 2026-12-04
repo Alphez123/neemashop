@@ -1,8 +1,9 @@
 import sys, os, shutil, sqlite3, subprocess, json
 import cloud_sync
+import excel_sync
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from PySide6.QtCore import Qt, QDate, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer, QUrl
+from PySide6.QtCore import Qt, QDate, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer, QUrl, QFileSystemWatcher
 from PySide6.QtGui import QFont, QColor, QKeySequence, QShortcut, QPalette, QPixmap, QDesktopServices, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -47,6 +48,7 @@ RECEIPTS_DIR = DATA_DIR / "receipts"
 DATA_DIR.mkdir(exist_ok=True)
 RECEIPTS_DIR.mkdir(exist_ok=True)
 DB = DATA_DIR / "neema_shop.db"
+EXCEL_FILE = DATA_DIR / "neema_shop.xlsx"
 
 PRODUCT_SEED = [
     # (receipt, name, category, bp, sp, stock, pack_size, total_cost)
@@ -5866,9 +5868,62 @@ class CloudSync(QWidget):
         layout.setSpacing(14)
 
         layout.addWidget(PageHeader(
-            "Cloud & PWA Sync",
-            "Synchronize selective products & sales with PythonAnywhere PWA, and pull remote entries recorded from mobile"
+            "Cloud, PWA & Excel Sync",
+            "Two-way Excel workbook sync (Products, Purchases, Daily Sales, Collected Money) and PythonAnywhere PWA sync"
         ))
+
+        # Excel Workbook Two-Way Sync Card
+        excel_box = QGroupBox("📊 Excel Workbook Two-Way Sync (data/neema_shop.xlsx)")
+        excel_layout = QVBoxLayout(excel_box)
+        excel_layout.setContentsMargins(18, 16, 18, 16)
+        excel_layout.setSpacing(10)
+
+        excel_info = QLabel(
+            f"<b>Workbook Path:</b> <code>{EXCEL_FILE}</code><br>"
+            "Synced sheets: <b>Products</b>, <b>Purchases</b>, <b>Daily Sales</b>, <b>Collected Money</b>. "
+            "Changes saved in this app automatically update the Excel file, and edits saved in Excel automatically sync back into the database."
+        )
+        excel_info.setStyleSheet("background: #eff6ff; border-left: 4px solid #2563eb; color: #1e3a8a; padding: 10px 14px; border-radius: 6px; font-size: 12px;")
+        excel_info.setWordWrap(True)
+        excel_layout.addWidget(excel_info)
+
+        excel_btn_row = QHBoxLayout()
+        excel_btn_row.setSpacing(10)
+
+        self.btn_open_excel = QPushButton("📊 Open Excel Sheet")
+        self.btn_open_excel.setObjectName("primaryBtn")
+        self.btn_open_excel.setCursor(Qt.PointingHandCursor)
+        self.btn_open_excel.clicked.connect(self.open_excel_file)
+
+        self.btn_import_excel = QPushButton("📥 Import from Excel")
+        self.btn_import_excel.setObjectName("secondaryBtn")
+        self.btn_import_excel.setCursor(Qt.PointingHandCursor)
+        self.btn_import_excel.setToolTip("Read edits or new rows from data/neema_shop.xlsx into the database")
+        self.btn_import_excel.clicked.connect(self.import_from_excel_manual)
+
+        self.btn_export_excel = QPushButton("📤 Export to Excel")
+        self.btn_export_excel.setObjectName("secondaryBtn")
+        self.btn_export_excel.setCursor(Qt.PointingHandCursor)
+        self.btn_export_excel.setToolTip("Write latest database records to data/neema_shop.xlsx")
+        self.btn_export_excel.clicked.connect(self.export_to_excel_manual)
+
+        self.btn_open_data_dir = QPushButton("📂 Open Data Folder")
+        self.btn_open_data_dir.setObjectName("secondaryBtn")
+        self.btn_open_data_dir.setCursor(Qt.PointingHandCursor)
+        self.btn_open_data_dir.clicked.connect(self.open_excel_folder)
+
+        excel_btn_row.addWidget(self.btn_open_excel)
+        excel_btn_row.addWidget(self.btn_import_excel)
+        excel_btn_row.addWidget(self.btn_export_excel)
+        excel_btn_row.addWidget(self.btn_open_data_dir)
+        excel_btn_row.addStretch()
+        excel_layout.addLayout(excel_btn_row)
+
+        self.excel_status_lbl = QLabel("⚡ Two-way Excel sync active.")
+        self.excel_status_lbl.setStyleSheet("color: #059669; font-size: 12px; font-weight: 600;")
+        self.excel_status_lbl.setWordWrap(True)
+        excel_layout.addWidget(self.excel_status_lbl)
+        layout.addWidget(excel_box)
 
         # KPI Status Cards
         cards_row = QHBoxLayout()
@@ -5966,6 +6021,56 @@ class CloudSync(QWidget):
 
         self.scroll.setWidget(self.content)
         outer.addWidget(self.scroll)
+
+    def set_excel_status(self, msg, color="#059669"):
+        if hasattr(self, "excel_status_lbl"):
+            self.excel_status_lbl.setText(msg)
+            self.excel_status_lbl.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600;")
+
+    def open_excel_file(self):
+        mw = self.window()
+        if not EXCEL_FILE.exists() and hasattr(mw, "sync_excel_export"):
+            mw.sync_excel_export(silent=False)
+        if EXCEL_FILE.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(EXCEL_FILE)))
+        else:
+            QMessageBox.warning(self, "Excel File Unavailable", f"Could not find or create:\n{EXCEL_FILE}")
+
+    def open_excel_folder(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(DATA_DIR)))
+
+    def import_from_excel_manual(self):
+        mw = self.window()
+        if not hasattr(mw, "sync_excel_import"):
+            return
+        ok, stats = mw.sync_excel_import(interactive=True)
+        if not ok:
+            QMessageBox.warning(self, "Excel Import Failed", stats.get("error", "Could not import from Excel."))
+            return
+        total = stats.get("total_changes", 0)
+        if total == 0:
+            QMessageBox.information(self, "Excel Up to Date", "No new changes detected in data/neema_shop.xlsx.")
+        else:
+            msg = (
+                f"Imported {total} change(s) from Excel:\n"
+                f"• Products: +{stats['products_inserted']} new, {stats['products_updated']} updated\n"
+                f"• Purchases: +{stats['purchases_inserted']} new, {stats['purchases_updated']} updated\n"
+                f"• Daily Sales: +{stats['sales_inserted']} new, {stats['sales_updated']} updated\n"
+                f"• Collected Money: +{stats['collected_inserted']} new, {stats['collected_updated']} updated"
+            )
+            if stats.get("warnings"):
+                msg += "\n\nWarnings:\n" + "\n".join(stats["warnings"][:5])
+            QMessageBox.information(self, "Excel Import Complete", msg)
+
+    def export_to_excel_manual(self):
+        mw = self.window()
+        if not hasattr(mw, "sync_excel_export"):
+            return
+        ok, msg = mw.sync_excel_export(silent=False)
+        if ok:
+            QMessageBox.information(self, "Exported to Excel", f"Saved latest records to:\n{EXCEL_FILE}\n\n{msg}")
+        else:
+            QMessageBox.warning(self, "Export Pending", msg)
 
     def refresh(self):
         ok, res = cloud_sync.test_connection(self.server_url)
@@ -6425,6 +6530,8 @@ class CollectedMoney(QWidget):
         QMessageBox.information(self, "Saved", f"Recorded {money(total)} collected for {dt} successfully!")
         self.refresh()
 
+        if hasattr(self.main, "sync_excel_export"):
+            self.main.sync_excel_export(silent=True)
         if hasattr(self.main, "cloud_sync") and hasattr(self.main.cloud_sync, "async_auto_push"):
             self.main.cloud_sync.async_auto_push()
 
@@ -6439,6 +6546,8 @@ class CollectedMoney(QWidget):
             QMessageBox.information(self, "Deleted", f"Record for {dt} deleted.")
             self.reset_form()
             self.refresh()
+            if hasattr(self.main, "sync_excel_export"):
+                self.main.sync_excel_export(silent=True)
             if hasattr(self.main, "cloud_sync") and hasattr(self.main.cloud_sync, "async_auto_push"):
                 self.main.cloud_sync.async_auto_push()
 
@@ -7116,9 +7225,19 @@ class MainWindow(QMainWindow):
             ("💸", "Expenses", "Ctrl+7"),
             ("📈", "Reports", "Ctrl+8"),
             ("🤝", "Loans && Capital", "Ctrl+9"),
-            ("🌐", "Cloud && PWA Sync", "Ctrl+0"),
+            ("🌐", "Cloud, PWA && Excel", "Ctrl+0"),
             ("🔄", "Update", "Ctrl+U"),
         ]
+
+        self.excel_path = EXCEL_FILE
+        self._excel_pending_export = False
+        self._excel_importing = False
+        self._last_seen_excel_mtime = None
+        startup_excel_stats = None
+        if excel_sync.has_excel_external_changes(DB, self.excel_path):
+            ok_imp, st_imp = excel_sync.import_excel_to_db(DB, self.excel_path)
+            if ok_imp:
+                startup_excel_stats = st_imp
 
         self.stack = QStackedWidget()
         self.dashboard = Dashboard(self)
@@ -7182,6 +7301,26 @@ class MainWindow(QMainWindow):
         self.sync_timer.timeout.connect(lambda: self.cloud_sync.async_auto_push() if hasattr(self, "cloud_sync") else None)
         self.sync_timer.start(5 * 60 * 1000)
         QTimer.singleShot(3000, lambda: self.cloud_sync.async_auto_push() if hasattr(self, "cloud_sync") else None)
+
+        # Two-way Excel sync initialization & watcher
+        if startup_excel_stats and startup_excel_stats.get("total_changes", 0) > 0:
+            self.cloud_sync.set_excel_status(
+                f"✓ Imported {startup_excel_stats['total_changes']} startup change(s) from Excel."
+            )
+            self.sync_excel_export(silent=True)
+        else:
+            self.sync_excel_export(silent=True)
+
+        self._excel_import_timer = QTimer(self)
+        self._excel_import_timer.setSingleShot(True)
+        self._excel_import_timer.timeout.connect(self._check_excel_changes)
+
+        self._excel_watcher = QFileSystemWatcher([str(DATA_DIR)], self)
+        self._excel_watcher.directoryChanged.connect(self._schedule_excel_check)
+
+        self._excel_poll_timer = QTimer(self)
+        self._excel_poll_timer.timeout.connect(self._on_excel_poll)
+        self._excel_poll_timer.start(2500)
 
     def toggle_sidebar(self):
         self.set_sidebar_minimized(not self.sidebar_minimized)
@@ -7281,7 +7420,92 @@ class MainWindow(QMainWindow):
             w.search.setFocus()
             w.search.selectAll()
 
-    def refresh_all(self):
+    def _schedule_excel_check(self, _path=None):
+        if hasattr(self, "_excel_import_timer") and not self._excel_importing:
+            self._excel_import_timer.start(600)
+
+    def _on_excel_poll(self):
+        if self._excel_importing:
+            return
+        if self._excel_pending_export:
+            self.sync_excel_export(silent=True)
+            return
+        if self.excel_path.exists():
+            try:
+                cur_mtime = self.excel_path.stat().st_mtime
+            except OSError:
+                return
+            if cur_mtime != self._last_seen_excel_mtime:
+                self._check_excel_changes()
+
+    def _check_excel_changes(self):
+        if self._excel_importing or not self.excel_path.exists():
+            return
+        try:
+            self._last_seen_excel_mtime = self.excel_path.stat().st_mtime
+        except OSError:
+            return
+        if excel_sync.has_excel_external_changes(DB, self.excel_path):
+            ok, stats = self.sync_excel_import(interactive=False)
+            if not ok and stats.get("locked"):
+                self._last_seen_excel_mtime = None
+
+    def sync_excel_export(self, silent=True):
+        ok, msg = excel_sync.export_db_to_excel(DB, self.excel_path)
+        if ok:
+            self._excel_pending_export = False
+            try:
+                self._last_seen_excel_mtime = self.excel_path.stat().st_mtime
+            except OSError:
+                pass
+            if hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "set_excel_status"):
+                now_str = datetime.now().strftime("%H:%M:%S")
+                self.cloud_sync.set_excel_status(f"✓ Synced to Excel at {now_str} ({msg})", "#059669")
+        else:
+            if "open/locked" in msg.lower():
+                self._excel_pending_export = True
+                if hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "set_excel_status"):
+                    self.cloud_sync.set_excel_status(f"⏳ {msg}", "#d97706")
+            elif not silent and hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "set_excel_status"):
+                self.cloud_sync.set_excel_status(f"⚠️ {msg}", "#dc2626")
+        return ok, msg
+
+    def sync_excel_import(self, interactive=False):
+        if self._excel_importing:
+            return False, {"error": "Excel import already in progress."}
+        self._excel_importing = True
+        try:
+            ok, stats = excel_sync.import_excel_to_db(DB, self.excel_path)
+            if ok:
+                try:
+                    self._last_seen_excel_mtime = self.excel_path.stat().st_mtime
+                except OSError:
+                    pass
+                total = stats.get("total_changes", 0)
+                if total > 0:
+                    self.refresh_all(skip_excel_export=True)
+                    # Write back newly assigned IDs / recalculated totals if Excel is unlocked
+                    self.sync_excel_export(silent=True)
+                    if hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "set_excel_status"):
+                        now_str = datetime.now().strftime("%H:%M:%S")
+                        self.cloud_sync.set_excel_status(
+                            f"✓ Imported {total} Excel change(s) at {now_str} "
+                            f"(Products: {stats['products_inserted'] + stats['products_updated']}, "
+                            f"Purchases: {stats['purchases_inserted'] + stats['purchases_updated']}, "
+                            f"Sales: {stats['sales_inserted'] + stats['sales_updated']}, "
+                            f"Collected: {stats['collected_inserted'] + stats['collected_updated']})",
+                            "#059669",
+                        )
+                elif interactive and hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "set_excel_status"):
+                    self.cloud_sync.set_excel_status("✓ Excel checked — database already up to date.", "#059669")
+            else:
+                if not stats.get("locked") and hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "set_excel_status"):
+                    self.cloud_sync.set_excel_status(f"⚠️ {stats.get('error', 'Excel import failed')}", "#dc2626")
+            return ok, stats
+        finally:
+            self._excel_importing = False
+
+    def refresh_all(self, skip_excel_export=False):
         self.dashboard.refresh()
         self.sales.refresh()
         if hasattr(self, "collected_money"):
@@ -7293,6 +7517,8 @@ class MainWindow(QMainWindow):
         self.reports.refresh()
         self.loans.refresh()
         self.cloud_sync.refresh()
+        if not skip_excel_export and not self._excel_importing and hasattr(self, "sync_excel_export"):
+            self.sync_excel_export(silent=True)
         if hasattr(self, "update_center") and hasattr(self.update_center, "check_updates"):
             self.update_center.check_updates()
         if hasattr(self, "cloud_sync") and hasattr(self.cloud_sync, "async_auto_push"):

@@ -20,6 +20,7 @@ a = Analysis(
         'update_center',
         'app_config',
         'cloud_sync',
+        'excel_sync',
         'matplotlib.backends.backend_qtagg',
         'numpy'
     ],

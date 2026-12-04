@@ -13,6 +13,9 @@ dist/
 *.db-shm
 *.sqlite
 *.sqlite3
+*.xlsx
+~$*.xlsx
+data/excel_sync_state.json
 data/receipts/
 data/sync_settings.json
 data/crash_report.log
