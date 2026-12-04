@@ -114,6 +114,18 @@ document.addEventListener('DOMContentLoaded', () => {
   // Load initial dataset
   loadAllData();
 
+  // Live auto-refresh when PWA returns to foreground or every 30s while open & online
+  const refreshLiveIfIdle = () => {
+    if (!navigator.onLine || document.hidden) return;
+    const modalOpen = document.querySelector('.modal.active, #editPurchaseModal.active');
+    if (modalOpen) return;
+    loadAllData();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshLiveIfIdle();
+  });
+  setInterval(refreshLiveIfIdle, 30000);
+
   // Refresh button
   const refreshBtn = document.getElementById('refreshBtn');
   if (refreshBtn) {
@@ -283,6 +295,8 @@ async function loadAllData(forced = false) {
     ]);
     if (STATE.activeTab === 'tab-graph') {
       renderChart();
+    } else if (STATE.activeTab === 'tab-collected-money' && typeof loadCollectedMoney === 'function') {
+      loadCollectedMoney();
     }
   } catch (err) {
     console.error('[PWA] Error loading data:', err);
@@ -291,7 +305,7 @@ async function loadAllData(forced = false) {
 
 async function loadSummary() {
   try {
-    const res = await fetch('/api/summary');
+    const res = await fetch('/api/summary', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch summary');
     const data = await res.json();
     STATE.summary = data;
@@ -335,7 +349,7 @@ async function loadSummary() {
 async function loadSales() {
   const tbody = document.getElementById('salesTableBody');
   try {
-    const res = await fetch('/api/sales');
+    const res = await fetch('/api/sales', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch sales');
     const data = await res.json();
     STATE.sales = data.sales || [];
@@ -613,7 +627,7 @@ function initPurchasesDateFilter() {
 async function loadPurchases() {
   const tbody = document.getElementById('purchasesTableBody');
   try {
-    const res = await fetch('/api/purchases');
+    const res = await fetch('/api/purchases', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch purchases');
     const data = await res.json();
     STATE.purchases = data.purchases || [];
@@ -684,7 +698,7 @@ function renderPurchasesTable(purchasesList) {
 async function loadProducts() {
   const tbody = document.getElementById('itemsTableBody');
   try {
-    const res = await fetch('/api/products');
+    const res = await fetch('/api/products', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch products');
     const data = await res.json();
     STATE.products = data.products || [];
@@ -2048,7 +2062,7 @@ function initReceipts() {
 
 async function loadReceipts() {
   try {
-    const res = await fetch('/api/receipts');
+    const res = await fetch('/api/receipts', { cache: 'no-store' });
     if (!res.ok) return;
     const data = await res.json();
     if (!data.success) return;
@@ -2528,7 +2542,7 @@ async function loadCollectedMoney(reqStartDate, reqEndDate) {
       const sep = baseUrl.includes('?') ? '&' : '?';
       const fetchUrl = `${baseUrl}${sep}start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
 
-      const res = await fetch(fetchUrl);
+      const res = await fetch(fetchUrl, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data.success) {

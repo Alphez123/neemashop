@@ -16,6 +16,8 @@ VERSION_PATH = ROOT_DIR / "version.json"
 
 DEFAULT_CONFIG = {
     "server_url": "C:\\Users\\alpha\\my-projects\\neema-shop",
+    "update_source": "C:\\Users\\alpha\\my-projects\\neema-shop",
+    "pwa_url": "",
     "sync_token": "neema_secret_token_789",
     "auto_sync": True,
     "sync_interval_minutes": 5,
@@ -87,7 +89,7 @@ def check_remote_update(server_url: str = None) -> dict:
     """
     cfg = load_config()
     if not server_url:
-        server_url = cfg.get("server_url", "C:\\Users\\alpha\\my-projects\\neema-shop")
+        server_url = cfg.get("update_source") or cfg.get("server_url", "C:\\Users\\alpha\\my-projects\\neema-shop")
     
     local_info = load_version_info()
     local_ver = local_info.get("version", "1.0.0")

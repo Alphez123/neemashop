@@ -5784,66 +5784,99 @@ class CloudSync(QWidget):
         self.sync_token = "neema_secret_token_789"
         self.auto_sync = True
         self.last_sync_time = "Never"
+        self._push_running = False
+        self._push_queued = False
         self.load_settings()
         self.build()
         self.refresh()
 
-    def load_settings(self):
-        # Read from config.json first
-        cfg = app_config.load_config()
-        if "server_url" in cfg and cfg["server_url"]:
-            self.server_url = cfg["server_url"]
-        if "sync_token" in cfg and cfg["sync_token"]:
-            self.sync_token = cfg["sync_token"]
-        if "auto_sync" in cfg:
-            self.auto_sync = bool(cfg["auto_sync"])
+    @staticmethod
+    def _clean_http_url(url: str) -> str:
+        raw = str(url or "").strip().rstrip("/")
+        if raw.lower().startswith(("http://", "https://")):
+            return raw
+        return ""
 
+    def load_settings(self):
+        # 1. Always preserve data/sync_settings.json for PWA URL (never let config.json local update paths overwrite it)
+        sync_url = ""
         if self.settings_file.exists():
             try:
-                with open(self.settings_file, "r") as f:
+                with open(self.settings_file, "r", encoding="utf-8") as f:
                     d = json.load(f)
-                    if "server_url" in d and not cfg.get("server_url"):
-                        self.server_url = d.get("server_url", self.server_url)
-                    if "sync_token" in d and not cfg.get("sync_token"):
-                        self.sync_token = d.get("sync_token", self.sync_token)
-                    if "auto_sync" in d and "auto_sync" not in cfg:
-                        self.auto_sync = d.get("auto_sync", self.auto_sync)
+                    sync_url = self._clean_http_url(d.get("server_url", ""))
+                    if d.get("sync_token"):
+                        self.sync_token = str(d.get("sync_token")).strip()
+                    if "auto_sync" in d:
+                        self.auto_sync = bool(d.get("auto_sync"))
                     self.last_sync_time = d.get("last_sync_time", "Never")
             except Exception:
                 pass
 
+        # 2. Fall back to config.json only for PWA-specific keys or valid HTTP URLs (ignore local folder paths)
+        cfg = app_config.load_config()
+        cfg_pwa_url = self._clean_http_url(cfg.get("pwa_url") or cfg.get("server_url", ""))
+        if sync_url:
+            self.server_url = sync_url
+        elif cfg_pwa_url:
+            self.server_url = cfg_pwa_url
+
+        if not self.sync_token and cfg.get("sync_token"):
+            self.sync_token = str(cfg.get("sync_token")).strip()
+
     def save_settings(self):
-        self.server_url = self.url_input.text().strip().rstrip("/")
-        self.sync_token = self.token_input.text().strip()
+        raw_url = self.url_input.text().strip().rstrip("/")
+        if raw_url and not raw_url.lower().startswith(("http://", "https://")):
+            # Do not accept local filesystem paths like C:\... as PWA URL
+            if ":\\" in raw_url or ":/" in raw_url or raw_url.startswith(("/", "\\")):
+                QMessageBox.warning(
+                    self,
+                    "Invalid Server URL",
+                    "Please enter your live PWA web address (for example:\n"
+                    "https://yourname.pythonanywhere.com\nor http://localhost:5000),\n"
+                    "not a local folder path."
+                )
+                return
+            scheme = "http://" if raw_url.lower().startswith(("localhost", "127.0.0.1")) else "https://"
+            raw_url = scheme + raw_url
+            self.url_input.setText(raw_url)
+
+        self.server_url = raw_url or "http://localhost:5000"
+        self.sync_token = self.token_input.text().strip() or "neema_secret_token_789"
         self.auto_sync = self.auto_sync_check.isChecked()
         try:
+            # Keep config.json 'server_url' free for UpdateCenter; save PWA URL under 'pwa_url'
             app_config.save_config({
-                "server_url": self.server_url,
+                "pwa_url": self.server_url,
                 "sync_token": self.sync_token,
                 "auto_sync": self.auto_sync
             })
-            with open(self.settings_file, "w") as f:
+            with open(self.settings_file, "w", encoding="utf-8") as f:
                 json.dump({
                     "server_url": self.server_url,
                     "sync_token": self.sync_token,
                     "auto_sync": self.auto_sync,
                     "last_sync_time": self.last_sync_time
                 }, f, indent=2)
-            QMessageBox.information(self, "Settings Saved", "Cloud sync configuration saved successfully!")
+            QMessageBox.information(self, "Settings Saved", "Cloud sync configuration saved successfully! Syncing now...")
             self.refresh()
+            self.async_auto_push()
         except Exception as e:
             QMessageBox.warning(self, "Save Failed", f"Failed to save settings: {e}")
 
     def save_settings_silent(self):
+        clean_url = self._clean_http_url(self.server_url)
+        if not clean_url:
+            return
         try:
             app_config.save_config({
-                "server_url": self.server_url,
+                "pwa_url": clean_url,
                 "sync_token": self.sync_token,
                 "auto_sync": self.auto_sync
             })
-            with open(self.settings_file, "w") as f:
+            with open(self.settings_file, "w", encoding="utf-8") as f:
                 json.dump({
-                    "server_url": self.server_url,
+                    "server_url": clean_url,
                     "sync_token": self.sync_token,
                     "auto_sync": self.auto_sync,
                     "last_sync_time": self.last_sync_time
@@ -5967,10 +6000,17 @@ class CloudSync(QWidget):
         self.btn_pull.setToolTip("Pulls sales & stock updates recorded on mobile PWA and merges into your local database")
         self.btn_pull.clicked.connect(self.pull_data)
 
+        self.btn_push = QPushButton("🚀 Push Updates to PWA")
+        self.btn_push.setObjectName("primaryBtn")
+        self.btn_push.setCursor(Qt.PointingHandCursor)
+        self.btn_push.setToolTip("Immediately pushes all Products, Sales, Purchases, and Collected Money to your PWA server")
+        self.btn_push.clicked.connect(self.push_data)
+
         self.btn_test = QPushButton("🔄 Test Connection")
         self.btn_test.setObjectName("secondaryBtn")
         self.btn_test.clicked.connect(self.refresh)
 
+        btn_row.addWidget(self.btn_push)
         btn_row.addWidget(self.btn_pull)
         btn_row.addWidget(self.btn_test)
         btn_row.addStretch()
@@ -6090,23 +6130,89 @@ class CloudSync(QWidget):
 
     def async_auto_push(self):
         """Silently and asynchronously pushes latest desktop data to PWA in the background."""
+        target_url = self._clean_http_url(self.server_url)
+        token = self.sync_token
+        if not target_url:
+            if hasattr(self, "action_status_lbl"):
+                self.action_status_lbl.setText(
+                    f"⚠️ PWA sync paused: configure an http(s) URL under Server Configuration (current value: {self.server_url})."
+                )
+                self.action_status_lbl.setStyleSheet("color: #d97706; font-weight: 600; font-size: 12px;")
+            return
+
+        if self._push_running:
+            self._push_queued = True
+            return
+
+        self._push_running = True
+        self._push_queued = False
+
         import threading
         def worker():
+            ok, msg = False, "Unknown sync error"
             try:
-                ok, msg = cloud_sync.push_desktop_to_pwa(DB, self.server_url, self.sync_token)
+                ok, msg = cloud_sync.push_desktop_to_pwa(DB, target_url, token)
+            except Exception as ex:
+                ok, msg = False, str(ex)
+
+            def finish_on_ui():
+                self._push_running = False
                 if ok:
                     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
                     self.last_sync_time = now_str
                     self.save_settings_silent()
-                    def update_ui():
-                        if hasattr(self, "card_last_sync"):
-                            self.card_last_sync.set_value(now_str)
-                        if hasattr(self, "action_status_lbl"):
-                            self.action_status_lbl.setText(f"⚡ PWA auto-synced at {now_str}.")
-                            self.action_status_lbl.setStyleSheet("color: #10b981; font-weight: 500; font-size: 12px;")
-                    QTimer.singleShot(0, update_ui)
+                    if hasattr(self, "card_status"):
+                        self.card_status.set_value("Online")
+                        self.card_status.set_subtitle("Server alive")
+                    if hasattr(self, "card_last_sync"):
+                        self.card_last_sync.set_value(now_str)
+                    if hasattr(self, "action_status_lbl"):
+                        self.action_status_lbl.setText(f"⚡ PWA auto-synced at {now_str} ({msg})")
+                        self.action_status_lbl.setStyleSheet("color: #10b981; font-weight: 600; font-size: 12px;")
+                else:
+                    if hasattr(self, "card_status"):
+                        self.card_status.set_value("Offline")
+                        self.card_status.set_subtitle("Sync unreachable")
+                    if hasattr(self, "action_status_lbl"):
+                        self.action_status_lbl.setText(f"⚠️ PWA Auto-Sync did not reach {target_url}: {msg}")
+                        self.action_status_lbl.setStyleSheet("color: #d97706; font-weight: 600; font-size: 12px;")
+
+                if self._push_queued:
+                    self._push_queued = False
+                    QTimer.singleShot(250, self.async_auto_push)
+
+            QTimer.singleShot(0, finish_on_ui)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def async_startup_sync(self):
+        """On launch: pulls any pending mobile PWA updates first, then pushes desktop state to PWA."""
+        if not self.auto_sync:
+            return
+        target_url = self._clean_http_url(self.server_url)
+        token = self.sync_token
+        if not target_url:
+            self.async_auto_push()
+            return
+
+        import threading
+        def worker():
+            ok, items = False, []
+            try:
+                ok, items = cloud_sync.pull_pending_from_pwa(target_url, token)
             except Exception:
-                pass
+                ok, items = False, []
+
+            def on_ui():
+                if ok and isinstance(items, list) and len(items) > 0:
+                    apply_ok, _cnt, _msg = cloud_sync.apply_pwa_updates_to_desktop(DB, items, target_url, token)
+                    if apply_ok and _cnt > 0:
+                        self.main.refresh_all()
+                        return
+                self.async_auto_push()
+
+            QTimer.singleShot(0, on_ui)
+
         threading.Thread(target=worker, daemon=True).start()
 
     def push_data(self):
@@ -7296,11 +7402,11 @@ class MainWindow(QMainWindow):
         for idx, (_, _, sc) in enumerate(self.nav_items_data):
             QShortcut(QKeySequence(sc), self, lambda i=idx: self.switch_tab(i))
 
-        # Automatic background PWA sync (initial sync 3s after launch, then every 5 min)
+        # Automatic background PWA sync (startup two-way sync after 2s, then every 5 min)
         self.sync_timer = QTimer(self)
         self.sync_timer.timeout.connect(lambda: self.cloud_sync.async_auto_push() if hasattr(self, "cloud_sync") else None)
         self.sync_timer.start(5 * 60 * 1000)
-        QTimer.singleShot(3000, lambda: self.cloud_sync.async_auto_push() if hasattr(self, "cloud_sync") else None)
+        QTimer.singleShot(2000, lambda: self.cloud_sync.async_startup_sync() if hasattr(self, "cloud_sync") else None)
 
         # Two-way Excel sync initialization & watcher
         if startup_excel_stats and startup_excel_stats.get("total_changes", 0) > 0:

@@ -8,12 +8,25 @@ from pathlib import Path
 DEFAULT_SERVER_URL = "http://localhost:5000"
 DEFAULT_SYNC_TOKEN = "neema_secret_token_789"
 
+def normalize_server_url(server_url: str) -> str:
+    """Validates and normalizes an HTTP(S) PWA server URL; returns '' for local file paths."""
+    raw = str(server_url or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    low = raw.lower()
+    if low.startswith("http://") or low.startswith("https://"):
+        return raw
+    return ""
+
 def test_connection(server_url=DEFAULT_SERVER_URL):
     """Pings the cloud server to verify connectivity and health."""
+    clean_url = normalize_server_url(server_url)
+    if not clean_url:
+        return False, f"Invalid PWA server URL '{server_url}'. Configure an http:// or https:// URL."
     try:
-        url = server_url.rstrip("/") + "/api/summary"
+        url = clean_url + "/api/summary"
         req = urllib.request.Request(url, headers={"User-Agent": "NeemaShopDesktop/1.0"})
-        with urllib.request.urlopen(req, timeout=6.0) as resp:
+        with urllib.request.urlopen(req, timeout=10.0) as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf-8"))
                 return True, data
@@ -122,7 +135,11 @@ def push_desktop_to_pwa(db_path, server_url=DEFAULT_SERVER_URL, sync_token=DEFAU
         "pushed_at": datetime.now().isoformat()
     }
 
-    url = server_url.rstrip("/") + "/api/sync/push"
+    clean_url = normalize_server_url(server_url)
+    if not clean_url:
+        return False, f"Invalid PWA server URL '{server_url}'. Configure your https://...pythonanywhere.com or http://localhost:5000 URL."
+
+    url = clean_url + "/api/sync/push"
     data_bytes = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -136,7 +153,7 @@ def push_desktop_to_pwa(db_path, server_url=DEFAULT_SERVER_URL, sync_token=DEFAU
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=12.0) as resp:
+        with urllib.request.urlopen(req, timeout=25.0) as resp:
             res_data = json.loads(resp.read().decode("utf-8"))
             return True, res_data.get("message", "Sync push completed successfully.")
     except urllib.error.HTTPError as e:
@@ -151,7 +168,11 @@ def push_desktop_to_pwa(db_path, server_url=DEFAULT_SERVER_URL, sync_token=DEFAU
 
 def pull_pending_from_pwa(server_url=DEFAULT_SERVER_URL, sync_token=DEFAULT_SYNC_TOKEN):
     """Pulls all pending submissions made from mobile / PWA waiting to be merged into desktop."""
-    url = server_url.rstrip("/") + "/api/sync/pull"
+    clean_url = normalize_server_url(server_url)
+    if not clean_url:
+        return False, f"Invalid PWA server URL '{server_url}'. Configure an http:// or https:// URL."
+
+    url = clean_url + "/api/sync/pull"
     req = urllib.request.Request(
         url,
         headers={
@@ -208,7 +229,11 @@ def apply_pwa_updates_to_desktop(db_path, updates, server_url=DEFAULT_SERVER_URL
                 pur_spent = c.execute("SELECT COALESCE(SUM(total), 0) FROM purchases WHERE purchase_date=? AND paid_from_cash=1", (s_date,)).fetchone()[0]
                 if pur_spent > 0 and stock_spent == 0:
                     stock_spent = float(pur_spent)
-                total = float(data.get("total", cash + stock_spent + mpesa))
+                    total = cash + stock_spent + mpesa
+                else:
+                    total = float(data.get("total", cash + stock_spent + mpesa))
+                if total != cash + stock_spent + mpesa and (cash + stock_spent + mpesa) > 0:
+                    total = cash + stock_spent + mpesa
 
                 # Insert or update in daily_sales
                 c.execute("""
@@ -378,23 +403,25 @@ def apply_pwa_updates_to_desktop(db_path, updates, server_url=DEFAULT_SERVER_URL
 
     # Send acknowledgement to cloud
     if applied_ids:
-        try:
-            ack_url = server_url.rstrip("/") + "/api/sync/ack"
-            ack_data = json.dumps({"ids": applied_ids}).encode("utf-8")
-            req = urllib.request.Request(
-                ack_url,
-                data=ack_data,
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Sync-Token": sync_token,
-                    "User-Agent": "NeemaShopDesktop/1.0"
-                },
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=10.0) as resp:
-                pass
-        except Exception as e:
-            print(f"[Sync] Warning: Failed to send sync ACK to cloud: {e}")
+        clean_url = normalize_server_url(server_url)
+        if clean_url:
+            try:
+                ack_url = clean_url + "/api/sync/ack"
+                ack_data = json.dumps({"ids": applied_ids}).encode("utf-8")
+                req = urllib.request.Request(
+                    ack_url,
+                    data=ack_data,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Sync-Token": sync_token,
+                        "User-Agent": "NeemaShopDesktop/1.0"
+                    },
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=10.0) as resp:
+                    pass
+            except Exception as e:
+                print(f"[Sync] Warning: Failed to send sync ACK to cloud: {e}")
 
     summary_msg = f"Applied {sales_applied} daily sales and {stock_applied} stock batches from PWA."
     return True, len(applied_ids), summary_msg

@@ -90,7 +90,8 @@ class UpdateCenter(QWidget):
         self.btn_refresh.clicked.connect(self.check_updates)
         top_act_row.addWidget(self.btn_refresh)
 
-        server_target = app_config.load_config().get('server_url', '')
+        cfg = app_config.load_config()
+        server_target = cfg.get("update_source") or cfg.get("server_url", "")
         if "http" in server_target.lower():
             self.lbl_server_endpoint = QLabel(f"Update Server: {server_target}")
         else:
@@ -200,7 +201,7 @@ class UpdateCenter(QWidget):
 
     def _run_check_async(self):
         cfg = app_config.load_config()
-        server_url = cfg.get("server_url", "C:\\Users\\alpha\\my-projects\\neema-shop")
+        server_url = cfg.get("update_source") or cfg.get("server_url", "C:\\Users\\alpha\\my-projects\\neema-shop")
         res = app_config.check_remote_update(server_url)
         self.is_checking = False
         self.btn_refresh.setEnabled(True)

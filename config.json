@@ -1,5 +1,9 @@
 {
   "server_url": "C:\\Users\\alpha\\my-projects\\neema-shop",
+  "update_source": "C:\\Users\\alpha\\my-projects\\neema-shop",
+  "pwa_url": "https://neemashop.pythonanywhere.com",
+  "update_source": "C:\\Users\\alpha\\my-projects\\neema-shop",
+  "pwa_url": "",
   "sync_token": "neema_secret_token_789",
   "auto_sync": true,
   "sync_interval_minutes": 5,
