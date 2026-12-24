@@ -6791,6 +6791,219 @@ class CollectedMoney(QWidget):
         self.populate_table(filtered)
 
 
+class StockSpending(QWidget):
+    """Tab showing daily money used to buy stock, split by Daily Sales vs Collected Money."""
+
+    def __init__(self, main):
+        super().__init__()
+        self.main = main
+        self.all_rows = []
+        self.build()
+        self.refresh()
+
+    def build(self):
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setStyleSheet("QScrollArea { background-color: transparent; border: none; }")
+
+        self.content = QWidget()
+        self.content.setObjectName("pageContent")
+        layout = QVBoxLayout(self.content)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+
+        layout.addWidget(PageHeader(
+            "Stock Spending & Funding Sources",
+            "Track how much money is used to buy stock each day, split between Daily Sales and Collected Money"
+        ))
+
+        # Date Filter Bar
+        filter_box = QFrame()
+        filter_box.setStyleSheet("""
+            QFrame {
+                background-color: #ffffff;
+                border: 1.5px solid #cbd5e1;
+                border-radius: 10px;
+                padding: 4px 12px;
+            }
+        """)
+        filter_layout = QVBoxLayout(filter_box)
+        filter_layout.setContentsMargins(12, 10, 12, 10)
+        filter_layout.setSpacing(8)
+
+        filter_row1 = QHBoxLayout()
+        filter_row1.setSpacing(10)
+
+        lbl_filter_title = QLabel("📅 <b>Filter Period:</b>")
+        lbl_filter_title.setStyleSheet("font-size: 13px; color: #1e293b;")
+        filter_row1.addWidget(lbl_filter_title)
+
+        btn_reset_dates = QPushButton("↺ Last 30 Days")
+        btn_reset_dates.setObjectName("secondaryBtn")
+        btn_reset_dates.setStyleSheet("padding: 4px 10px; font-size: 11px; font-weight: 600;")
+        btn_reset_dates.clicked.connect(self.reset_filter_dates)
+        filter_row1.addWidget(btn_reset_dates)
+
+        self.btn_single_date = QPushButton("📌 Specific Date")
+        self.btn_single_date.setCheckable(True)
+        self.btn_single_date.setCursor(Qt.PointingHandCursor)
+        self.btn_single_date.toggled.connect(self.on_single_date_toggled)
+        filter_row1.addWidget(self.btn_single_date)
+        filter_row1.addStretch()
+        filter_layout.addLayout(filter_row1)
+
+        filter_row2 = QHBoxLayout()
+        filter_row2.setSpacing(8)
+
+        lbl_from = QLabel("From:")
+        lbl_from.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        filter_row2.addWidget(lbl_from)
+
+        self.filter_from = QDateEdit(QDate.currentDate().addDays(-30))
+        self.filter_from.setCalendarPopup(True)
+        self.filter_from.setDisplayFormat("dd/MM/yyyy")
+        self.filter_from.setFixedWidth(120)
+        self.filter_from.dateChanged.connect(self.refresh)
+        filter_row2.addWidget(self.filter_from)
+
+        self.lbl_to = QLabel("To:")
+        self.lbl_to.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        filter_row2.addWidget(self.lbl_to)
+
+        self.filter_to = QDateEdit(QDate.currentDate())
+        self.filter_to.setCalendarPopup(True)
+        self.filter_to.setDisplayFormat("dd/MM/yyyy")
+        self.filter_to.setFixedWidth(120)
+        self.filter_to.dateChanged.connect(self.refresh)
+        filter_row2.addWidget(self.filter_to)
+
+        filter_row2.addStretch()
+        filter_layout.addLayout(filter_row2)
+        layout.addWidget(filter_box)
+
+        # Summary Cards
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(12)
+
+        self.card_total = DashboardMetricCard("Total Stock Bought", "KSh 0.00", "All stock purchases in period", "#1e293b")
+        self.card_daily_sales = DashboardMetricCard("From Daily Sales", "KSh 0.00", "Paid with cash in hand", "#059669")
+        self.card_collected = DashboardMetricCard("From Collected Money", "KSh 0.00", "Paid from collected funds", "#2563eb")
+
+        cards_row.addWidget(self.card_total)
+        cards_row.addWidget(self.card_daily_sales)
+        cards_row.addWidget(self.card_collected)
+        layout.addLayout(cards_row)
+
+        # Table Card
+        table_card = Card()
+        tl = QVBoxLayout(table_card)
+        tl.setContentsMargins(14, 14, 14, 14)
+        tl.setSpacing(10)
+
+        self.lbl_table_summary = QLabel("0 Days • Total Stock Bought: KSh 0.00")
+        self.lbl_table_summary.setStyleSheet("font-size: 13px; font-weight: 600; color: #334155;")
+        tl.addWidget(self.lbl_table_summary)
+
+        self.t = PageTable(0, 5)
+        self.t.setHorizontalHeaderLabels([
+            "Date", "From Daily Sales", "From Collected Money", "Total Stock Bought", "Purchases"
+        ])
+        self.t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.t.setMinimumHeight(340)
+        tl.addWidget(self.t)
+
+        layout.addWidget(table_card)
+        layout.addStretch()
+
+        self.scroll.setWidget(self.content)
+        outer.addWidget(self.scroll)
+
+    def on_single_date_toggled(self, checked):
+        self.lbl_to.setVisible(not checked)
+        self.filter_to.setVisible(not checked)
+        self.refresh()
+
+    def reset_filter_dates(self):
+        self.btn_single_date.setChecked(False)
+        self.filter_from.blockSignals(True)
+        self.filter_to.blockSignals(True)
+        self.filter_from.setDate(QDate.currentDate().addDays(-30))
+        self.filter_to.setDate(QDate.currentDate())
+        self.filter_from.blockSignals(False)
+        self.filter_to.blockSignals(False)
+        self.refresh()
+
+    def refresh(self):
+        d_from = self.filter_from.date().toString("yyyy-MM-dd")
+        d_to = d_from if self.btn_single_date.isChecked() else self.filter_to.date().toString("yyyy-MM-dd")
+        if d_from > d_to:
+            d_from, d_to = d_to, d_from
+
+        c = conn()
+        rows = c.execute("""
+            SELECT
+                purchase_date,
+                COALESCE(SUM(CASE WHEN COALESCE(paid_from_cash, 0) = 1 THEN total ELSE 0 END), 0) AS from_daily_sales,
+                COALESCE(SUM(CASE WHEN COALESCE(paid_from_cash, 0) = 0 THEN total ELSE 0 END), 0) AS from_collected,
+                COALESCE(SUM(total), 0) AS total_spent,
+                COUNT(*) AS purchase_count
+            FROM purchases
+            WHERE purchase_date >= ? AND purchase_date <= ?
+            GROUP BY purchase_date
+            ORDER BY purchase_date DESC
+        """, (d_from, d_to)).fetchall()
+        c.close()
+
+        tot_daily = sum(float(r["from_daily_sales"] or 0) for r in rows)
+        tot_collected = sum(float(r["from_collected"] or 0) for r in rows)
+        tot_all = sum(float(r["total_spent"] or 0) for r in rows)
+
+        self.card_total.set_value(money(tot_all))
+        self.card_daily_sales.set_value(money(tot_daily))
+        self.card_collected.set_value(money(tot_collected))
+
+        self.all_rows = rows
+        self.t.setRowCount(len(rows))
+        for idx, r in enumerate(rows):
+            item_date = QTableWidgetItem(r["purchase_date"])
+            item_date.setTextAlignment(Qt.AlignCenter)
+
+            ds_val = float(r["from_daily_sales"] or 0)
+            item_ds = NumericTableWidgetItem(money(ds_val))
+            item_ds.setData(Qt.UserRole, ds_val)
+            item_ds.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+            col_val = float(r["from_collected"] or 0)
+            item_col = NumericTableWidgetItem(money(col_val))
+            item_col.setData(Qt.UserRole, col_val)
+            item_col.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+            tot_val = float(r["total_spent"] or 0)
+            item_tot = NumericTableWidgetItem(money(tot_val))
+            item_tot.setData(Qt.UserRole, tot_val)
+            item_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+            cnt_val = int(r["purchase_count"] or 0)
+            item_cnt = NumericTableWidgetItem(str(cnt_val))
+            item_cnt.setData(Qt.UserRole, cnt_val)
+            item_cnt.setTextAlignment(Qt.AlignCenter)
+
+            self.t.setItem(idx, 0, item_date)
+            self.t.setItem(idx, 1, item_ds)
+            self.t.setItem(idx, 2, item_col)
+            self.t.setItem(idx, 3, item_tot)
+            self.t.setItem(idx, 4, item_cnt)
+
+        self.lbl_table_summary.setText(f"{len(rows)} Days • Total Stock Bought: {money(tot_all)}")
+
+
 # ==================== MAIN WINDOW ====================
 
 class MainWindow(QMainWindow):
@@ -7325,6 +7538,7 @@ class MainWindow(QMainWindow):
             ("⊞", "Dashboard", "Ctrl+1"),
             ("💵", "Daily Sales", "Ctrl+2"),
             ("🏦", "Collected Money", "Ctrl+3"),
+            ("🛒", "Stock Spending", "Ctrl+Shift+S"),
             ("📦", "Product && Stock Inventory", "Ctrl+4"),
             ("📥", "Purchases", "Ctrl+5"),
             ("🧾", "Receipts", "Ctrl+6"),
@@ -7349,6 +7563,7 @@ class MainWindow(QMainWindow):
         self.dashboard = Dashboard(self)
         self.sales = DailySales(self)
         self.collected_money = CollectedMoney(self)
+        self.stock_spending = StockSpending(self)
         self.products = Products(self)
         self.purchases = Purchases(self)
         self.receipts = Receipts(self)
@@ -7358,7 +7573,7 @@ class MainWindow(QMainWindow):
         self.cloud_sync = CloudSync(self)
         self.update_center = UpdateCenter(self)
 
-        for w in [self.dashboard, self.sales, self.collected_money, self.products, self.purchases, self.receipts, self.expenses, self.reports, self.loans, self.cloud_sync, self.update_center]:
+        for w in [self.dashboard, self.sales, self.collected_money, self.stock_spending, self.products, self.purchases, self.receipts, self.expenses, self.reports, self.loans, self.cloud_sync, self.update_center]:
             self.stack.addWidget(w)
 
         for idx, (icon, label, shortcut) in enumerate(self.nav_items_data):
@@ -7616,6 +7831,8 @@ class MainWindow(QMainWindow):
         self.sales.refresh()
         if hasattr(self, "collected_money"):
             self.collected_money.refresh()
+        if hasattr(self, "stock_spending"):
+            self.stock_spending.refresh()
         self.products.refresh()
         self.purchases.refresh()
         self.receipts.refresh()
