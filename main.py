@@ -2055,6 +2055,70 @@ class ProductEditor(QDialog):
         )
 
 
+class DeleteProductDialog(QDialog):
+    """Confirmation dialog when deleting a product that already has bought stock."""
+
+    def __init__(self, pid, name, purchase_count, total_qty, total_spent, other_products, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Delete Product & Bought Stock")
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        layout.setContentsMargins(18, 18, 18, 18)
+
+        warn = QLabel(
+            f"⚠️ <b>{name}</b> has <b>{purchase_count}</b> purchase record(s) "
+            f"(Total Qty: <b>{total_qty:g}</b>, Total Spent: <b>{money(total_spent)}</b>).<br><br>"
+            "Choose what to do with the already bought stock:"
+        )
+        warn.setWordWrap(True)
+        warn.setStyleSheet("font-size: 13px; color: #1e293b;")
+        layout.addWidget(warn)
+
+        self.rb_relocate = QRadioButton("Move (relocate) bought stock to another product, then delete this one")
+        self.rb_relocate.setChecked(True)
+        self.rb_delete_all = QRadioButton("Delete this product AND all its bought stock permanently")
+
+        if not other_products:
+            self.rb_relocate.setEnabled(False)
+            self.rb_delete_all.setChecked(True)
+
+        layout.addWidget(self.rb_relocate)
+
+        self.target_combo = QComboBox()
+        self.target_combo.setEditable(True)
+        self.target_combo.setInsertPolicy(QComboBox.NoInsert)
+        self.target_combo.lineEdit().setPlaceholderText("Search or select target product...")
+        for op in other_products:
+            cat = f" ({op['category']})" if op["category"] else ""
+            self.target_combo.addItem(f"{op['name']}{cat}", op["id"])
+        self.target_combo.setEnabled(bool(other_products))
+        layout.addWidget(self.target_combo)
+
+        layout.addWidget(self.rb_delete_all)
+
+        self.rb_relocate.toggled.connect(lambda checked: self.target_combo.setEnabled(checked and bool(other_products)))
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        btn_cancel = QPushButton("Cancel")
+        btn_cancel.setObjectName("secondaryBtn")
+        btn_cancel.clicked.connect(self.reject)
+        btn_ok = QPushButton("Confirm")
+        btn_ok.setObjectName("dangerBtn")
+        btn_ok.clicked.connect(self.accept)
+        btns.addWidget(btn_cancel)
+        btns.addWidget(btn_ok)
+        layout.addLayout(btns)
+
+    def get_choice(self):
+        if self.rb_relocate.isChecked():
+            idx = self.target_combo.currentIndex()
+            target_id = self.target_combo.itemData(idx) if idx >= 0 else None
+            return "relocate", target_id
+        return "delete_all", None
+
+
 class ProductCycleDialog(QDialog):
     """Detailed purchase cycle inspection dialog for a product."""
     def __init__(self, product_data, parent=None):
@@ -2310,10 +2374,16 @@ class Products(QWidget):
         adj.setToolTip("Stock count and adjustments")
         adj.clicked.connect(self.adjust)
 
+        delete_btn = QPushButton("🗑️ Delete")
+        delete_btn.setObjectName("dangerBtn")
+        delete_btn.setToolTip("Delete selected product or relocate its bought stock to another product")
+        delete_btn.clicked.connect(self.delete_selected)
+
         btn_bar.addWidget(add)
         btn_bar.addWidget(edit)
         btn_bar.addWidget(cycles)
         btn_bar.addWidget(adj)
+        btn_bar.addWidget(delete_btn)
         btn_bar.addStretch()
         layout.addLayout(btn_bar)
 
@@ -2917,6 +2987,77 @@ class Products(QWidget):
         if p_data:
             dlg = ProductCycleDialog(p_data, self)
             dlg.exec()
+
+    def delete_selected(self):
+        pid = self.get_selected_product_id()
+        if not pid:
+            QMessageBox.information(self, "Select Product", "Please select a product row from the table first.")
+            return
+
+        c = conn()
+        p = c.execute("SELECT id, name, stock FROM products WHERE id=?", (pid,)).fetchone()
+        if not p:
+            c.close()
+            return
+
+        stats = c.execute(
+            "SELECT COUNT(*) AS cnt, COALESCE(SUM(qty), 0) AS tot_qty, COALESCE(SUM(total), 0) AS tot_spent "
+            "FROM purchases WHERE product_id=?",
+            (pid,)
+        ).fetchone()
+        purchase_count = int(stats["cnt"] or 0)
+        total_qty = float(stats["tot_qty"] or 0)
+        total_spent = float(stats["tot_spent"] or 0)
+        other_products = c.execute(
+            "SELECT id, name, category FROM products WHERE id != ? ORDER BY name ASC",
+            (pid,)
+        ).fetchall()
+        c.close()
+
+        if purchase_count == 0 and float(p["stock"] or 0) <= 0:
+            reply = QMessageBox.question(
+                self,
+                "Confirm Delete",
+                f"Are you sure you want to delete '{p['name']}'?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply != QMessageBox.Yes:
+                return
+            c = conn()
+            c.execute("DELETE FROM stock_adjustments WHERE product_id=?", (pid,))
+            c.execute("DELETE FROM products WHERE id=?", (pid,))
+            c.commit()
+            c.close()
+            self.main.refresh_all()
+            return
+
+        dlg = DeleteProductDialog(pid, p["name"], purchase_count, total_qty, total_spent, other_products, self)
+        if not dlg.exec():
+            return
+
+        action, target_id = dlg.get_choice()
+        if action == "relocate":
+            if not target_id:
+                QMessageBox.warning(self, "Select Target Product", "Please select a valid target product from the list.")
+                return
+            c = conn()
+            c.execute("UPDATE purchases SET product_id=? WHERE product_id=?", (target_id, pid))
+            c.execute("UPDATE stock_adjustments SET product_id=? WHERE product_id=?", (target_id, pid))
+            c.execute("DELETE FROM products WHERE id=?", (pid,))
+            sync_daily_sales_stock_spent(c)
+            c.commit()
+            c.close()
+        else:
+            c = conn()
+            c.execute("DELETE FROM purchases WHERE product_id=?", (pid,))
+            c.execute("DELETE FROM stock_adjustments WHERE product_id=?", (pid,))
+            c.execute("DELETE FROM products WHERE id=?", (pid,))
+            sync_daily_sales_stock_spent(c)
+            c.commit()
+            c.close()
+
+        self.main.refresh_all()
 
     def edit_selected(self):
         pid = self.get_selected_product_id()
