@@ -7031,9 +7031,9 @@ class StockSpending(QWidget):
         cards_row = QHBoxLayout()
         cards_row.setSpacing(12)
 
-        self.card_total = DashboardMetricCard("Total Stock Bought", "KSh 0.00", "All stock purchases in period", "#1e293b")
-        self.card_daily_sales = DashboardMetricCard("From Daily Sales", "KSh 0.00", "Paid with cash in hand", "#059669")
-        self.card_collected = DashboardMetricCard("From Collected Money", "KSh 0.00", "Paid from collected funds", "#2563eb")
+        self.card_total = DashboardMetricCard("Total Stock Bought", "🛒", "KSh 0.00")
+        self.card_daily_sales = DashboardMetricCard("From Daily Sales", "💵", "KSh 0.00")
+        self.card_collected = DashboardMetricCard("From Collected Money", "🏦", "KSh 0.00")
 
         cards_row.addWidget(self.card_total)
         cards_row.addWidget(self.card_daily_sales)
