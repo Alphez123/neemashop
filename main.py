@@ -7041,7 +7041,14 @@ class StockSpending(QWidget):
         layout.addLayout(cards_row)
 
         # Table Card
-        table_card = Card()
+        table_card = QFrame()
+        table_card.setStyleSheet("""
+            QFrame {
+                background-color: #ffffff;
+                border: 1.5px solid #cbd5e1;
+                border-radius: 10px;
+            }
+        """)
         tl = QVBoxLayout(table_card)
         tl.setContentsMargins(14, 14, 14, 14)
         tl.setSpacing(10)
