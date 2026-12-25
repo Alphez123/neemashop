@@ -7113,9 +7113,9 @@ class StockSpending(QWidget):
         tot_collected = sum(float(r["from_collected"] or 0) for r in rows)
         tot_all = sum(float(r["total_spent"] or 0) for r in rows)
 
-        self.card_total.set_value(money(tot_all))
-        self.card_daily_sales.set_value(money(tot_daily))
-        self.card_collected.set_value(money(tot_collected))
+        self.card_total.value.setText(money(tot_all))
+        self.card_daily_sales.value.setText(money(tot_daily))
+        self.card_collected.value.setText(money(tot_collected))
 
         self.all_rows = rows
         self.t.setRowCount(len(rows))
