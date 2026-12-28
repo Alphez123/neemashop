@@ -1174,6 +1174,124 @@ def get_app_version():
         "server_time": datetime.now().isoformat()
     })
 
+_PROCESSED_BATCH_IDS = set()
+
+
+@app.route("/api/receipts/scan", methods=["POST"])
+def scan_receipt():
+    """Accepts a receipt image (multipart or base64), runs AI OCR, and matches against inventory."""
+    import base64
+    from receipt_ocr import validate_and_optimize_image, extract_receipt_with_ai, match_products
+
+    token = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
+    if not token and request.is_json:
+        token = (request.get_json(silent=True) or {}).get("auth_token", "")
+    if token != "pwa_session_auth_ok":
+        return jsonify({"success": False, "error": "Unauthorized. Please login."}), 401
+
+    raw_bytes = b""
+    filename = "receipt.jpg"
+    if "image" in request.files:
+        f = request.files["image"]
+        filename = f.filename or "receipt.jpg"
+        raw_bytes = f.read()
+    elif request.is_json:
+        payload = request.get_json(silent=True) or {}
+        b64 = str(payload.get("image_base64", ""))
+        if "," in b64:
+            b64 = b64.split(",", 1)[1]
+        filename = str(payload.get("filename", "receipt.jpg"))
+        try:
+            raw_bytes = base64.b64decode(b64)
+        except Exception:
+            return jsonify({"success": False, "error": "Invalid base64 image data."}), 400
+    else:
+        return jsonify({"success": False, "error": "No receipt image provided."}), 400
+
+    opt_bytes, mime_type, err = validate_and_optimize_image(raw_bytes, filename)
+    if err:
+        return jsonify({"success": False, "error": err}), 400
+
+    parsed, ai_err = extract_receipt_with_ai(opt_bytes, mime_type)
+    if ai_err:
+        return jsonify({"success": False, "error": ai_err}), 502
+
+    conn = get_db()
+    db_products = [dict(r) for r in conn.execute("SELECT id, name, category, bp, sp, stock FROM pwa_products ORDER BY name ASC").fetchall()]
+    conn.close()
+
+    matched_items = match_products(parsed.get("items", []), db_products)
+    calc_total = round(sum(float(i.get("total") or 0) for i in matched_items), 2)
+    receipt_total = float(parsed.get("receipt_total") or 0)
+
+    return jsonify({
+        "success": True,
+        "supplier": str(parsed.get("supplier") or "").strip(),
+        "purchase_date": str(parsed.get("purchase_date") or "").strip() or date.today().isoformat(),
+        "receipt_total": receipt_total,
+        "calculated_total": calc_total,
+        "discrepancy": round(calc_total - receipt_total, 2) if receipt_total > 0 else 0.0,
+        "items": matched_items,
+    })
+
+
+@app.route("/api/purchases/batch", methods=["POST"])
+def entry_stock_batch():
+    """Saves multiple reviewed receipt purchase items atomically with duplicate-submission guard."""
+    data = request.get_json(force=True, silent=True) or {}
+    token = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
+    if token != "pwa_session_auth_ok" and data.get("auth_token") != "pwa_session_auth_ok":
+        return jsonify({"success": False, "error": "Unauthorized. Please login."}), 401
+
+    sub_id = str(data.get("submission_id", "")).strip()
+    if sub_id:
+        if sub_id in _PROCESSED_BATCH_IDS:
+            return jsonify({"success": False, "error": "Duplicate submission prevented."}), 409
+        _PROCESSED_BATCH_IDS.add(sub_id)
+
+    items = data.get("items") or []
+    if not items:
+        return jsonify({"success": False, "error": "No purchase items to save."}), 400
+
+    purchase_date = str(data.get("date") or date.today().isoformat()).strip()
+    supplier = str(data.get("supplier") or "").strip()
+    paid_from_cash = 1 if data.get("paid_from_cash") else 0
+
+    conn = get_db()
+    c = conn.cursor()
+    saved_count = 0
+    for item in items:
+        product_name = str(item.get("product_name", "")).strip()
+        if not product_name:
+            continue
+        qty = float(item.get("qty") or 0)
+        bp = float(item.get("bp") or 0)
+        sp = float(item.get("sp") or 0)
+        total = float(item.get("total") or round(qty * bp, 2))
+        notes = str(item.get("notes") or "Scanned Receipt").strip()
+
+        c.execute("""
+            INSERT INTO pwa_purchases (purchase_date, product_name, supplier, qty, bp, sp, total, notes, paid_from_cash, is_pending)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        """, (purchase_date, product_name, supplier, qty, bp, sp, total, notes, paid_from_cash))
+
+        prod_row = c.execute("SELECT id, stock, sp FROM pwa_products WHERE LOWER(name) = LOWER(?)", (product_name,)).fetchone()
+        if prod_row:
+            new_stock = float(prod_row["stock"] or 0) + qty
+            new_sp = sp if sp > 0 else float(prod_row["sp"] or 0)
+            c.execute("UPDATE pwa_products SET stock = ?, bp = ?, sp = ?, is_pending = 1 WHERE id = ?", (new_stock, bp, new_sp, prod_row["id"]))
+        else:
+            c.execute("INSERT INTO pwa_products (name, category, bp, sp, stock, is_pending) VALUES (?, 'General', ?, ?, ?, 1)", (product_name, bp, sp, qty))
+        saved_count += 1
+
+    if paid_from_cash:
+        sync_pwa_sales_stock_spent(conn, purchase_date)
+
+    conn.commit()
+    conn.close()
+    return jsonify({"success": True, "saved_count": saved_count})
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     print(f"Starting Neema Shop PWA Cloud Server on http://localhost:{port}")

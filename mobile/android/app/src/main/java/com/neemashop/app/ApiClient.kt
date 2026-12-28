@@ -3,7 +3,10 @@ package com.neemashop.app
 import android.content.Context
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
 import retrofit2.http.Query
 
 data class SummaryResponse(
@@ -40,6 +43,54 @@ data class ProductItem(
     val stock: Double = 0.0
 )
 
+data class ScannedItem(
+    val extracted_name: String = "",
+    val matched_product_name: String = "",
+    val is_matched: Boolean = false,
+    var qty: Double = 0.0,
+    var unit_price: Double = 0.0,
+    var total: Double = 0.0
+)
+
+data class ScanReceiptRequest(
+    val image_base64: String,
+    val filename: String = "receipt.jpg",
+    val auth_token: String = "pwa_session_auth_ok"
+)
+
+data class ScanReceiptResponse(
+    val success: Boolean = false,
+    val error: String? = null,
+    val supplier: String = "",
+    val purchase_date: String = "",
+    val receipt_total: Double = 0.0,
+    val calculated_total: Double = 0.0,
+    val items: List<ScannedItem> = emptyList()
+)
+
+data class BatchPurchaseItem(
+    val product_name: String,
+    val qty: Double,
+    val bp: Double,
+    val total: Double,
+    val notes: String = "Scanned Receipt"
+)
+
+data class BatchPurchaseRequest(
+    val submission_id: String,
+    val date: String,
+    val supplier: String,
+    val paid_from_cash: Int = 0,
+    val auth_token: String = "pwa_session_auth_ok",
+    val items: List<BatchPurchaseItem>
+)
+
+data class BatchPurchaseResponse(
+    val success: Boolean = false,
+    val saved_count: Int = 0,
+    val error: String? = null
+)
+
 interface NeemaApiService {
     @GET("api/summary")
     suspend fun getSummary(): SummaryResponse
@@ -52,6 +103,18 @@ interface NeemaApiService {
 
     @GET("api/products")
     suspend fun getProducts(): List<ProductItem>
+
+    @POST("api/receipts/scan")
+    suspend fun scanReceipt(
+        @Header("Authorization") auth: String = "Bearer pwa_session_auth_ok",
+        @Body body: ScanReceiptRequest
+    ): ScanReceiptResponse
+
+    @POST("api/purchases/batch")
+    suspend fun savePurchaseBatch(
+        @Header("Authorization") auth: String = "Bearer pwa_session_auth_ok",
+        @Body body: BatchPurchaseRequest
+    ): BatchPurchaseResponse
 }
 
 object ApiClient {
