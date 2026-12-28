@@ -3956,8 +3956,15 @@ class Purchases(QWidget):
         self.btn_edit_selected.setToolTip("Click a row in the table and click here to edit, or double-click any row")
         self.btn_edit_selected.clicked.connect(self.edit_selected_purchase)
 
+        self.btn_delete_selected = QPushButton("🗑️ Delete Batch")
+        self.btn_delete_selected.setObjectName("dangerBtn")
+        self.btn_delete_selected.setCursor(Qt.PointingHandCursor)
+        self.btn_delete_selected.setToolTip("Click a row in the table and click here to delete the purchase batch")
+        self.btn_delete_selected.clicked.connect(self.delete_selected_purchase)
+
         log_actions_row.addWidget(self.btn_new_stock)
         log_actions_row.addWidget(self.btn_edit_selected)
+        log_actions_row.addWidget(self.btn_delete_selected)
         log_actions_row.addStretch()
         log_actions_box.addLayout(log_actions_row)
 
@@ -4528,6 +4535,13 @@ class Purchases(QWidget):
             QMessageBox.information(self, "Select Purchase", "Please click on a purchase row in the table first to select it.")
             return
         self.open_edit_dialog(pid)
+
+    def delete_selected_purchase(self):
+        pid = self.get_selected_purchase_id()
+        if not pid:
+            QMessageBox.information(self, "Select Purchase", "Please click on a purchase row in the table first to select it.")
+            return
+        self.delete_purchase(pid)
 
     def on_table_double_click(self, item):
         if not item:
