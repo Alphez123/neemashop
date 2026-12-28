@@ -654,8 +654,8 @@ class DashboardMetricCard(QFrame):
         """)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(16)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(12)
 
         # Circular Badge (Maroon #800816)
         self.badge = QLabel(icon_symbol)
@@ -684,8 +684,9 @@ class DashboardMetricCard(QFrame):
         text_col.addWidget(self.title_lbl)
 
         self.value = QLabel(default_val)
+        self.value.setWordWrap(True)
         self.value.setStyleSheet("""
-            font-size: 22px;
+            font-size: 17px;
             font-weight: 800;
             color: #0f172a;
         """)
