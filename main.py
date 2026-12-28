@@ -4555,10 +4555,13 @@ class Purchases(QWidget):
                 self.open_edit_dialog(pid)
 
     def on_context_menu(self, pos):
-        item = self.t.itemAt(pos)
-        if not item:
-            return
-        row = item.row()
+        row = self.t.rowAt(pos.y())
+        if row < 0:
+            item = self.t.itemAt(pos)
+            if not item:
+                return
+            row = item.row()
+        self.t.selectRow(row)
         first_item = self.t.item(row, 0)
         if not first_item:
             return
