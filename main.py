@@ -2408,6 +2408,8 @@ class Products(QWidget):
         self.t.setAlternatingRowColors(True)
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.t.setSortingEnabled(True)
+        self.t.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.t.customContextMenuRequested.connect(self.on_context_menu)
         self.t.doubleClicked.connect(self.view_cycles)
         layout.addWidget(self.t)
 
@@ -2988,6 +2990,33 @@ class Products(QWidget):
         if p_data:
             dlg = ProductCycleDialog(p_data, self)
             dlg.exec()
+
+    def on_context_menu(self, pos):
+        row = self.t.rowAt(pos.y())
+        if row < 0:
+            item = self.t.itemAt(pos)
+            if not item:
+                return
+            row = item.row()
+        self.t.selectRow(row)
+        pid = self.get_selected_product_id()
+        if not pid:
+            return
+        menu = QMenu(self)
+        act_edit = menu.addAction("✏️ Edit Product")
+        act_cycles = menu.addAction("📜 View Cycles")
+        act_adjust = menu.addAction("⚖️ Adjust Stock")
+        menu.addSeparator()
+        act_del = menu.addAction("🗑️ Delete Product")
+        action = menu.exec(self.t.viewport().mapToGlobal(pos))
+        if action == act_edit:
+            self.edit_selected()
+        elif action == act_cycles:
+            self.view_cycles()
+        elif action == act_adjust:
+            self.adjust()
+        elif action == act_del:
+            self.delete_selected()
 
     def delete_selected(self):
         pid = self.get_selected_product_id()
