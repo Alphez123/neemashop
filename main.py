@@ -2991,6 +2991,13 @@ class Products(QWidget):
             dlg = ProductCycleDialog(p_data, self)
             dlg.exec()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.width() < 1050
+        # In compact mode, hide secondary columns (Category, Unit, BP, Stock Sold, Total Bought, Profit Sold)
+        for col in (1, 2, 3, 5, 7, 8):
+            self.t.setColumnHidden(col, compact)
+
     def on_context_menu(self, pos):
         row = self.t.rowAt(pos.y())
         if row < 0:
