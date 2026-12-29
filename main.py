@@ -4138,11 +4138,7 @@ class Purchases(QWidget):
         history_header.setStyleSheet("font-size: 15px; font-weight: 700; color: #1e293b; margin-top: 6px;")
         history_header.setWordWrap(True)
 
-        self.lbl_log_summary = QLabel("")
-        self.lbl_log_summary.setStyleSheet("background: #f1f5f9; color: #334155; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 6px; border: 1px solid #cbd5e1; margin-top: 4px;")
-        self.lbl_log_summary.setWordWrap(True)
         log_header_row.addWidget(history_header)
-        log_header_row.addWidget(self.lbl_log_summary)
         log_header_row.addStretch()
         layout.addLayout(log_header_row)
 
@@ -4775,11 +4771,7 @@ class Purchases(QWidget):
                 f"Showing stock bought {period_desc} • Total: <b>{money(total_filtered)}</b>{avg_str} ({len(filtered)} batches, {total_units_filtered:g} units)"
             )
 
-        if hasattr(self, "lbl_log_summary"):
-            if q:
-                self.lbl_log_summary.setText(f"Filtered: <b>{money(total_filtered)}</b> ({len(filtered)} batches)")
-            else:
-                self.lbl_log_summary.setText(f"Period Total: <b>{money(total_filtered)}</b> ({len(filtered)} batches)")
+
 
         self.t.setRowCount(len(filtered))
         for i, r in enumerate(filtered):
