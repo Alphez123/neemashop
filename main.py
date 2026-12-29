@@ -3735,10 +3735,6 @@ class PurchasesProfitChartWidget(QWidget):
         painter.drawText(pad_l + 16, 16, "Purchases (KSh)")
         painter.fillRect(pad_l + 125, 6, 12, 12, QColor("#16a34a"))
         painter.drawText(pad_l + 141, 16, "Profit (KSh)")
-        painter.setPen(QPen(QColor("#f59e0b"), 2))
-        painter.drawLine(pad_l + 225, 12, pad_l + 240, 12)
-        painter.setPen(QColor("#1e293b"))
-        painter.drawText(pad_l + 245, 16, "Total Purchases Line")
 
         # Y-axis grid lines and amount labels
         painter.setFont(QFont("Segoe UI", 7))
@@ -3759,7 +3755,6 @@ class PurchasesProfitChartWidget(QWidget):
         n = len(self.data)
         slot_w = chart_w / max(1, n)
         bar_w = max(10.0, min(48.0, slot_w * 0.62))
-        line_pts = []
 
         for i, (label, pur, prof) in enumerate(self.data):
             combined = pur + prof
@@ -3769,7 +3764,6 @@ class PurchasesProfitChartWidget(QWidget):
 
             x = pad_l + i * slot_w + (slot_w - bar_w) / 2.0
             y_base = pad_t + chart_h
-            line_pts.append((x + bar_w / 2.0, y_base - (pur / max_val) * chart_h))
 
             # Blue purchase bar
             if pur_h > 0:
@@ -3795,18 +3789,6 @@ class PurchasesProfitChartWidget(QWidget):
             painter.setPen(QColor("#475569"))
             short_lbl = label[-5:] if len(label) >= 5 else label
             painter.drawText(int(x - 6), int(y_base + 4), int(bar_w + 12), 20, Qt.AlignCenter, short_lbl)
-
-        # Total Purchases trend line
-        if len(line_pts) >= 2:
-            painter.setPen(QPen(QColor("#f59e0b"), 2.5))
-            for idx in range(len(line_pts) - 1):
-                x1, y1 = line_pts[idx]
-                x2, y2 = line_pts[idx + 1]
-                painter.drawLine(int(x1), int(y1), int(x2), int(y2))
-        painter.setBrush(QColor("#f59e0b"))
-        painter.setPen(QPen(QColor("#ffffff"), 1.5))
-        for px, py in line_pts:
-            painter.drawEllipse(int(px - 4), int(py - 4), 8, 8)
 
 
 class Purchases(QWidget):
