@@ -3717,23 +3717,11 @@ class PurchasesProfitChartWidget(QWidget):
                 gy = y_base - pur_h - prof_h
                 painter.fillRect(int(x), int(gy), int(bar_w), int(prof_h), QColor("#16a34a"))
 
-                # Adaptive profit label inside green section
-                if prof_h >= 10 and bar_w >= 14:
-                    txt = f"{prof:,.0f}"
-                    font_size = 8 if prof_h >= 18 and bar_w >= 32 else (7 if prof_h >= 14 else 6)
-                    painter.setFont(QFont("Segoe UI", font_size, QFont.Bold))
-                    painter.setPen(QColor("#ffffff"))
-                    fm = painter.fontMetrics()
-                    tw = fm.horizontalAdvance(txt)
-                    if tw <= bar_w - 4 and fm.height() <= prof_h:
-                        painter.drawText(int(x), int(gy), int(bar_w), int(prof_h), Qt.AlignCenter, txt)
-                    elif prof_h >= tw + 4 and bar_w >= fm.height():
-                        # Rotate horizontally/vertically to fit narrow bar
-                        painter.save()
-                        painter.translate(x + bar_w / 2.0, gy + prof_h / 2.0)
-                        painter.rotate(-90)
-                        painter.drawText(int(-prof_h / 2.0), int(-bar_w / 2.0), int(prof_h), int(bar_w), Qt.AlignCenter, txt)
-                        painter.restore()
+                # Show profit amount above the green bar
+                txt = f"{prof:,.0f}"
+                painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+                painter.setPen(QColor("#15803d"))
+                painter.drawText(int(x - 10), int(gy - 16), int(bar_w + 20), 15, Qt.AlignCenter, txt)
 
             # Date label
             painter.setFont(QFont("Segoe UI", 7))
