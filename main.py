@@ -3774,6 +3774,10 @@ class PurchasesProfitChartWidget(QWidget):
             # Blue purchase bar
             if pur_h > 0:
                 painter.fillRect(int(x), int(y_base - pur_h), int(bar_w), int(pur_h), QColor("#2563eb"))
+                if pur_h >= 14:
+                    painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+                    painter.setPen(QColor("#ffffff"))
+                    painter.drawText(int(x - 4), int(y_base - pur_h), int(bar_w + 8), int(pur_h), Qt.AlignCenter, f"{pur:,.0f}")
 
             # Green profit bar on top
             if prof_h > 0:
