@@ -3851,12 +3851,12 @@ class Purchases(QWidget):
 
         self.card_total_bought = Card("Total Stock Bought", "KSh 0.00", accent="indigo", subtitle="Spend")
         self.card_total_batches = Card("Total Batches Received", "0 Batches", accent="cyan", subtitle="Batches")
-        self.card_total_units = Card("Total Units Inbound", "0 units", accent="emerald", subtitle="Units")
-
         cards_grid.addWidget(self.card_total_bought, 0, 0)
         cards_grid.addWidget(self.card_total_batches, 0, 1)
-        cards_grid.addWidget(self.card_total_units, 1, 0, 1, 2)
         layout.addLayout(cards_grid)
+
+        self.purchases_chart = PurchasesProfitChartWidget(self)
+        layout.addWidget(self.purchases_chart)
 
         g = QGroupBox("Receive Stock / Purchase Batch")
         form_layout = QVBoxLayout(g)
@@ -4288,9 +4288,6 @@ class Purchases(QWidget):
         self.t.setContextMenuPolicy(Qt.CustomContextMenu)
         self.t.customContextMenuRequested.connect(self.on_context_menu)
 
-        self.purchases_chart = PurchasesProfitChartWidget(self)
-        layout.addWidget(self.purchases_chart)
-
         # Collapsible Daily Purchases & Profit Summary
         summary_bar = QHBoxLayout()
         self.btn_toggle_daily_summary = QPushButton("▼ Daily Purchases & Profit Summary")
@@ -4648,9 +4645,6 @@ class Purchases(QWidget):
 
             self.card_total_batches.value.setText(f"{total_batches_all} Batches")
             self.card_total_batches.badge_lbl.setText("Recorded")
-
-            self.card_total_units.value.setText(f"{total_units_all:,.0f} units" if total_units_all == int(total_units_all) else f"{total_units_all:,.2f} units")
-            self.card_total_units.badge_lbl.setText("Inbound Stock")
 
         if hasattr(self, "purchases_chart"):
             self.purchases_chart.set_data(self._all_purchases)
