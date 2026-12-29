@@ -2815,6 +2815,9 @@ class Products(QWidget):
         # Refresh Top 20 Best Selling table & KPI chips
         self.refresh_top_sales_table()
 
+        if hasattr(self, "purchases_chart"):
+            self.purchases_chart.set_data(self._all_purchases)
+
         self.filter_table()
 
     def filter_table(self):
@@ -3635,6 +3638,110 @@ class EditPurchaseDialog(QDialog):
         self.accept()
 
 
+class PurchasesProfitChartWidget(QWidget):
+    """Stacked bar chart: Blue = Purchase Amount (KSh), Green top section = Expected Profit (KSh)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.data = []  # list of (label, purchase_total, profit_total)
+        self.setMinimumHeight(230)
+
+    def set_data(self, rows):
+        # Aggregate by date ascending (up to last 14 days for readability)
+        by_date = {}
+        for r in rows:
+            dt = str(r["purchase_date"] or "")
+            tot = float(r["total"] or 0)
+            qty = float(r["qty"] or 0)
+            bp = float(r["bp"] or 0)
+            sp = float(r["sp"] or 0)
+            profit = max(0.0, (sp - bp) * qty)
+            if dt not in by_date:
+                by_date[dt] = [0.0, 0.0]
+            by_date[dt][0] += tot
+            by_date[dt][1] += profit
+        sorted_dates = sorted(by_date.keys())[-14:]
+        self.data = [(d, by_date[d][0], by_date[d][1]) for d in sorted_dates]
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        painter.fillRect(0, 0, w, h, QColor("#ffffff"))
+
+        if not self.data:
+            painter.setPen(QColor("#64748b"))
+            painter.drawText(self.rect(), Qt.AlignCenter, "No purchase data for chart")
+            return
+
+        pad_l, pad_r, pad_t, pad_b = 58, 16, 26, 36
+        chart_w = max(10, w - pad_l - pad_r)
+        chart_h = max(10, h - pad_t - pad_b)
+
+        max_val = max((p + pr for _, p, pr in self.data), default=1.0)
+        if max_val <= 0:
+            max_val = 1.0
+
+        # Legend
+        painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+        painter.fillRect(pad_l, 6, 12, 12, QColor("#2563eb"))
+        painter.setPen(QColor("#1e293b"))
+        painter.drawText(pad_l + 16, 16, "Purchases (KSh)")
+        painter.fillRect(pad_l + 125, 6, 12, 12, QColor("#16a34a"))
+        painter.drawText(pad_l + 141, 16, "Profit (KSh)")
+
+        # Baseline
+        painter.setPen(QColor("#cbd5e1"))
+        painter.drawLine(pad_l, pad_t + chart_h, pad_l + chart_w, pad_t + chart_h)
+
+        n = len(self.data)
+        slot_w = chart_w / max(1, n)
+        bar_w = max(10.0, min(48.0, slot_w * 0.62))
+
+        for i, (label, pur, prof) in enumerate(self.data):
+            combined = pur + prof
+            total_h = (combined / max_val) * chart_h
+            pur_h = (pur / combined) * total_h if combined > 0 else 0.0
+            prof_h = total_h - pur_h
+
+            x = pad_l + i * slot_w + (slot_w - bar_w) / 2.0
+            y_base = pad_t + chart_h
+
+            # Blue purchase bar
+            if pur_h > 0:
+                painter.fillRect(int(x), int(y_base - pur_h), int(bar_w), int(pur_h), QColor("#2563eb"))
+
+            # Green profit bar on top
+            if prof_h > 0:
+                gy = y_base - pur_h - prof_h
+                painter.fillRect(int(x), int(gy), int(bar_w), int(prof_h), QColor("#16a34a"))
+
+                # Adaptive profit label inside green section
+                if prof_h >= 10 and bar_w >= 14:
+                    txt = f"{prof:,.0f}"
+                    font_size = 8 if prof_h >= 18 and bar_w >= 32 else (7 if prof_h >= 14 else 6)
+                    painter.setFont(QFont("Segoe UI", font_size, QFont.Bold))
+                    painter.setPen(QColor("#ffffff"))
+                    fm = painter.fontMetrics()
+                    tw = fm.horizontalAdvance(txt)
+                    if tw <= bar_w - 4 and fm.height() <= prof_h:
+                        painter.drawText(int(x), int(gy), int(bar_w), int(prof_h), Qt.AlignCenter, txt)
+                    elif prof_h >= tw + 4 and bar_w >= fm.height():
+                        # Rotate horizontally/vertically to fit narrow bar
+                        painter.save()
+                        painter.translate(x + bar_w / 2.0, gy + prof_h / 2.0)
+                        painter.rotate(-90)
+                        painter.drawText(int(-prof_h / 2.0), int(-bar_w / 2.0), int(prof_h), int(bar_w), Qt.AlignCenter, txt)
+                        painter.restore()
+
+            # Date label
+            painter.setFont(QFont("Segoe UI", 7))
+            painter.setPen(QColor("#475569"))
+            short_lbl = label[-5:] if len(label) >= 5 else label
+            painter.drawText(int(x - 6), int(y_base + 4), int(bar_w + 12), 20, Qt.AlignCenter, short_lbl)
+
+
 class Purchases(QWidget):
     def __init__(self, main):
         super().__init__()
@@ -4121,6 +4228,10 @@ class Purchases(QWidget):
         self.t.itemDoubleClicked.connect(self.on_table_double_click)
         self.t.setContextMenuPolicy(Qt.CustomContextMenu)
         self.t.customContextMenuRequested.connect(self.on_context_menu)
+
+        self.purchases_chart = PurchasesProfitChartWidget(self)
+        layout.addWidget(self.purchases_chart)
+
         layout.addWidget(self.t)
 
         self.scroll.setWidget(self.content)
@@ -4437,6 +4548,9 @@ class Purchases(QWidget):
 
             self.card_total_units.value.setText(f"{total_units_all:,.0f} units" if total_units_all == int(total_units_all) else f"{total_units_all:,.2f} units")
             self.card_total_units.badge_lbl.setText("Inbound Stock")
+
+        if hasattr(self, "purchases_chart"):
+            self.purchases_chart.set_data(self._all_purchases)
 
         self.filter_table()
 
