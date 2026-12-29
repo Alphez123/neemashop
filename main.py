@@ -2817,8 +2817,53 @@ class Products(QWidget):
 
         if hasattr(self, "purchases_chart"):
             self.purchases_chart.set_data(self._all_purchases)
+        if hasattr(self, "t_daily_summary"):
+            self.refresh_daily_summary()
 
         self.filter_table()
+
+    def toggle_daily_summary(self, checked):
+        self.daily_summary_box.setVisible(checked)
+        self.btn_toggle_daily_summary.setText(
+            "▼ Daily Purchases & Profit Summary" if checked else "▶ Daily Purchases & Profit Summary"
+        )
+
+    def refresh_daily_summary(self):
+        d_from = self.ds_from.date().toString("yyyy-MM-dd")
+        d_to = self.ds_to.date().toString("yyyy-MM-dd")
+        if d_from > d_to:
+            d_from, d_to = d_to, d_from
+
+        by_date = {}
+        for r in getattr(self, "_all_purchases", []):
+            dt = str(r["purchase_date"] or "")
+            if not (d_from <= dt <= d_to):
+                continue
+            tot = float(r["total"] or 0)
+            qty = float(r["qty"] or 0)
+            bp = float(r["bp"] or 0)
+            sp = float(r["sp"] or 0)
+            profit = max(0.0, (sp - bp) * qty)
+            if dt not in by_date:
+                by_date[dt] = [0.0, 0.0]
+            by_date[dt][0] += tot
+            by_date[dt][1] += profit
+
+        dates = sorted(by_date.keys(), reverse=True)
+        self.t_daily_summary.setRowCount(len(dates))
+        for idx, dt in enumerate(dates):
+            pur, prof = by_date[dt]
+            it_d = QTableWidgetItem(dt)
+            it_d.setTextAlignment(Qt.AlignCenter)
+            it_p = NumericTableWidgetItem(money(pur))
+            it_p.setData(Qt.UserRole, pur)
+            it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_pr = NumericTableWidgetItem(money(prof))
+            it_pr.setData(Qt.UserRole, prof)
+            it_pr.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self.t_daily_summary.setItem(idx, 0, it_d)
+            self.t_daily_summary.setItem(idx, 1, it_p)
+            self.t_daily_summary.setItem(idx, 2, it_pr)
 
     def filter_table(self):
         q = self.search.text().lower().strip()
@@ -4250,6 +4295,50 @@ class Purchases(QWidget):
         self.purchases_chart = PurchasesProfitChartWidget(self)
         layout.addWidget(self.purchases_chart)
 
+        # Collapsible Daily Purchases & Profit Summary
+        summary_bar = QHBoxLayout()
+        self.btn_toggle_daily_summary = QPushButton("▼ Daily Purchases & Profit Summary")
+        self.btn_toggle_daily_summary.setObjectName("secondaryBtn")
+        self.btn_toggle_daily_summary.setCheckable(True)
+        self.btn_toggle_daily_summary.setChecked(True)
+        self.btn_toggle_daily_summary.setCursor(Qt.PointingHandCursor)
+        summary_bar.addWidget(self.btn_toggle_daily_summary)
+        summary_bar.addStretch()
+        layout.addLayout(summary_bar)
+
+        self.daily_summary_box = QWidget()
+        ds_layout = QVBoxLayout(self.daily_summary_box)
+        ds_layout.setContentsMargins(0, 0, 0, 0)
+        ds_layout.setSpacing(6)
+
+        ds_filter_row = QHBoxLayout()
+        ds_filter_row.addWidget(QLabel("From:"))
+        self.ds_from = QDateEdit(QDate.currentDate().addDays(-30))
+        self.ds_from.setCalendarPopup(True)
+        self.ds_from.setDisplayFormat("dd/MM/yyyy")
+        self.ds_from.dateChanged.connect(self.refresh_daily_summary)
+        ds_filter_row.addWidget(self.ds_from)
+
+        ds_filter_row.addWidget(QLabel("To:"))
+        self.ds_to = QDateEdit(QDate.currentDate())
+        self.ds_to.setCalendarPopup(True)
+        self.ds_to.setDisplayFormat("dd/MM/yyyy")
+        self.ds_to.dateChanged.connect(self.refresh_daily_summary)
+        ds_filter_row.addWidget(self.ds_to)
+        ds_filter_row.addStretch()
+        ds_layout.addLayout(ds_filter_row)
+
+        self.t_daily_summary = PageTable(0, 3)
+        self.t_daily_summary.setHorizontalHeaderLabels(["Date", "Total Purchases", "Profit"])
+        self.t_daily_summary.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.t_daily_summary.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t_daily_summary.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.t_daily_summary.setMaximumHeight(220)
+        ds_layout.addWidget(self.t_daily_summary)
+
+        layout.addWidget(self.daily_summary_box)
+        self.btn_toggle_daily_summary.toggled.connect(self.toggle_daily_summary)
+
         layout.addWidget(self.t)
 
         self.scroll.setWidget(self.content)
@@ -4569,8 +4658,53 @@ class Purchases(QWidget):
 
         if hasattr(self, "purchases_chart"):
             self.purchases_chart.set_data(self._all_purchases)
+        if hasattr(self, "t_daily_summary"):
+            self.refresh_daily_summary()
 
         self.filter_table()
+
+    def toggle_daily_summary(self, checked):
+        self.daily_summary_box.setVisible(checked)
+        self.btn_toggle_daily_summary.setText(
+            "▼ Daily Purchases & Profit Summary" if checked else "▶ Daily Purchases & Profit Summary"
+        )
+
+    def refresh_daily_summary(self):
+        d_from = self.ds_from.date().toString("yyyy-MM-dd")
+        d_to = self.ds_to.date().toString("yyyy-MM-dd")
+        if d_from > d_to:
+            d_from, d_to = d_to, d_from
+
+        by_date = {}
+        for r in getattr(self, "_all_purchases", []):
+            dt = str(r["purchase_date"] or "")
+            if not (d_from <= dt <= d_to):
+                continue
+            tot = float(r["total"] or 0)
+            qty = float(r["qty"] or 0)
+            bp = float(r["bp"] or 0)
+            sp = float(r["sp"] or 0)
+            profit = max(0.0, (sp - bp) * qty)
+            if dt not in by_date:
+                by_date[dt] = [0.0, 0.0]
+            by_date[dt][0] += tot
+            by_date[dt][1] += profit
+
+        dates = sorted(by_date.keys(), reverse=True)
+        self.t_daily_summary.setRowCount(len(dates))
+        for idx, dt in enumerate(dates):
+            pur, prof = by_date[dt]
+            it_d = QTableWidgetItem(dt)
+            it_d.setTextAlignment(Qt.AlignCenter)
+            it_p = NumericTableWidgetItem(money(pur))
+            it_p.setData(Qt.UserRole, pur)
+            it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_pr = NumericTableWidgetItem(money(prof))
+            it_pr.setData(Qt.UserRole, prof)
+            it_pr.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self.t_daily_summary.setItem(idx, 0, it_d)
+            self.t_daily_summary.setItem(idx, 1, it_p)
+            self.t_daily_summary.setItem(idx, 2, it_pr)
 
     def reset_filter_dates(self):
         if hasattr(self, "purchases_from") and hasattr(self, "purchases_to"):
