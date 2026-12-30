@@ -5261,6 +5261,12 @@ class ScanReceiptDialog(QDialog):
         btn_add_row.setObjectName("secondaryBtn")
         btn_add_row.clicked.connect(self.add_blank_row)
         btn_row.addWidget(btn_add_row)
+
+        btn_ai_key = QPushButton("🔑 Set Gemini API Key")
+        btn_ai_key.setObjectName("secondaryBtn")
+        btn_ai_key.setToolTip("Optional: Save a local Gemini API key so desktop scanning works directly without PythonAnywhere")
+        btn_ai_key.clicked.connect(self.configure_gemini_key)
+        btn_row.addWidget(btn_ai_key)
         btn_row.addStretch()
 
         btn_cancel = QPushButton("Cancel")
@@ -5274,6 +5280,32 @@ class ScanReceiptDialog(QDialog):
         self.btn_save.clicked.connect(self.save_purchases)
         btn_row.addWidget(self.btn_save)
         root.addLayout(btn_row)
+
+    def configure_gemini_key(self):
+        from PySide6.QtWidgets import QInputDialog
+        settings_path = DATA_DIR / "sync_settings.json"
+        existing = {}
+        if settings_path.exists():
+            try:
+                existing = json.loads(settings_path.read_text(encoding="utf-8"))
+            except Exception:
+                existing = {}
+        cur_key = str(existing.get("gemini_api_key", "") or "")
+        key, ok = QInputDialog.getText(
+            self,
+            "Set Local Gemini API Key",
+            "Paste your Google Gemini API key (saved locally in data/sync_settings.json):",
+            text=cur_key,
+        )
+        if not ok:
+            return
+        existing["gemini_api_key"] = key.strip()
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
+        settings_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+        if key.strip():
+            QMessageBox.information(self, "Saved", "Local Gemini API key saved! Click 'Extract with AI' to scan directly.")
+        else:
+            QMessageBox.information(self, "Cleared", "Local Gemini API key cleared. Desktop scanner will use PythonAnywhere.")
 
     def browse_image(self):
         f, _ = QFileDialog.getOpenFileName(

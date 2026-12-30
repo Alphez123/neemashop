@@ -54,17 +54,17 @@ def _get_gemini_api_key() -> str:
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if key:
         return key
-    # Optional fallback to project config.json or .env if present
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    cfg_path = os.path.join(base_dir, "config.json")
-    if os.path.exists(cfg_path):
-        try:
-            with open(cfg_path, "r", encoding="utf-8") as f:
-                key = str(json.load(f).get("gemini_api_key", "")).strip()
-                if key:
-                    return key
-        except Exception:
-            pass
+    for rel_path in (os.path.join("data", "sync_settings.json"), "config.json"):
+        cfg_path = os.path.join(base_dir, rel_path)
+        if os.path.exists(cfg_path):
+            try:
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    key = str(json.load(f).get("gemini_api_key", "")).strip()
+                    if key:
+                        return key
+            except Exception:
+                pass
     return ""
 
 
