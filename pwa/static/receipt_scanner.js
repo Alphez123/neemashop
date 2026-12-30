@@ -97,15 +97,17 @@
     processBtn.disabled = true;
 
     try {
-      const token = sessionStorage.getItem('pwa_auth_token') || '';
+      const token = (window.STATE && window.STATE.authToken) || sessionStorage.getItem('pwa_auth_token') || 'pwa_session_auth_ok';
       const resp = await fetch('/api/receipts/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ image_base64: currentDataUrl, filename: 'receipt.jpg', auth_token: token })
       });
-      const data = await resp.json();
+      const rawText = await resp.text();
+      let data = {};
+      try { data = JSON.parse(rawText); } catch (_) {}
       if (!resp.ok || !data.success) {
-        showError(data.error || 'Failed to scan receipt.');
+        showError(data.error || `Failed to scan receipt (HTTP ${resp.status}).`);
         return;
       }
 
@@ -211,7 +213,7 @@
     clearError();
     confirmBtn.disabled = true;
     try {
-      const token = sessionStorage.getItem('pwa_auth_token') || '';
+      const token = (window.STATE && window.STATE.authToken) || sessionStorage.getItem('pwa_auth_token') || 'pwa_session_auth_ok';
       const payload = {
         submission_id: submissionId,
         date: reviewDate.value,

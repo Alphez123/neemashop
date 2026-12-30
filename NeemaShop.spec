@@ -10,6 +10,7 @@ a = Analysis(
     datas=[
         ('data', 'data'),
         ('pwa/static/icons', 'pwa/static/icons'),
+        ('pwa/receipt_ocr.py', 'pwa'),
         ('version.json', '.'),
         ('config.json', '.')
     ],

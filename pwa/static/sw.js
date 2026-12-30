@@ -1,9 +1,11 @@
-const CACHE_NAME = 'neema-shop-pwa-v15';
+const CACHE_NAME = 'neema-shop-pwa-v16';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
+  '/receipt_scanner.js',
+  '/offline_db.js',
   '/manifest.json',
   '/favicon.ico',
   '/icons/logo.png',

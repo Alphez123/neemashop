@@ -8,24 +8,35 @@ import os
 import urllib.error
 import urllib.request
 
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+def _sniff_mime_type(image_bytes: bytes, fallback: str) -> str:
+    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if image_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(image_bytes) >= 12 and image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return fallback
 
 
 def validate_and_optimize_image(image_bytes: bytes, filename: str) -> tuple[bytes, str, str | None]:
     """Validate image format/size and optimize (resize/compress) if Pillow is available."""
     ext = os.path.splitext(filename or "")[1].lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        return b"", "", "Unsupported image format. Please upload a JPG, JPEG, or PNG image."
+    if ext and ext not in ALLOWED_EXTENSIONS:
+        return b"", "", "Unsupported image format. Please upload a JPG, JPEG, PNG, or WEBP image."
     if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
         return b"", "", "Image is empty or exceeds the 10 MB size limit."
 
-    mime_type = "image/png" if ext == ".png" else "image/jpeg"
+    fallback_mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+    mime_type = _sniff_mime_type(image_bytes, fallback_mime)
     try:
         from PIL import Image, ImageOps
         img = Image.open(io.BytesIO(image_bytes))
         img = ImageOps.exif_transpose(img)
-        if img.mode in ("RGBA", "P"):
+        if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
         max_dim = 1600
         if max(img.size) > max_dim:
@@ -39,9 +50,27 @@ def validate_and_optimize_image(image_bytes: bytes, filename: str) -> tuple[byte
         return b"", "", f"Invalid or corrupted image file: {exc}"
 
 
+def _get_gemini_api_key() -> str:
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if key:
+        return key
+    # Optional fallback to project config.json or .env if present
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg_path = os.path.join(base_dir, "config.json")
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                key = str(json.load(f).get("gemini_api_key", "")).strip()
+                if key:
+                    return key
+        except Exception:
+            pass
+    return ""
+
+
 def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | None, str | None]:
     """Call Gemini Vision API using backend-only GEMINI_API_KEY to extract structured receipt data."""
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    api_key = _get_gemini_api_key()
     if not api_key:
         return None, "Receipt AI is not configured on the server (missing GEMINI_API_KEY)."
 
@@ -60,15 +89,19 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
         "If a field is unreadable, use empty string or 0. Ensure qty * unit_price ≈ total where possible."
     )
 
-    payload = {
-        "contents": [{
-            "parts": [
-                {"text": prompt},
-                {"inline_data": {"mime_type": mime_type, "data": b64_data}},
-            ]
-        }],
-        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-    }
+    def _build_payload(use_json_mime: bool) -> dict:
+        gen_cfg = {"temperature": 0.1}
+        if use_json_mime:
+            gen_cfg["responseMimeType"] = "application/json"
+        return {
+            "contents": [{
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": mime_type, "data": b64_data}},
+                ]
+            }],
+            "generationConfig": gen_cfg,
+        }
 
     preferred_models = [
         "gemini-2.5-flash",
@@ -90,36 +123,63 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
             filtered = [m for m in preferred_models if m in avail]
             if filtered:
                 models_to_try = filtered
+    except urllib.error.HTTPError as e:
+        try:
+            err_msg = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
+        except Exception:
+            err_msg = ""
+        if "api key" in err_msg.lower():
+            return None, f"Gemini API key error: {err_msg}"
     except Exception:
         pass
 
     last_err = None
     for model_name in models_to_try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-            if text.startswith("```"):
-                text = text.strip("`").lstrip("json").strip()
-            parsed = json.loads(text)
-            if not isinstance(parsed, dict) or "items" not in parsed:
-                return None, "Could not interpret receipt structure from the image."
-            return parsed, None
-        except urllib.error.HTTPError as e:
-            last_err = f"AI service error (HTTP {e.code}) on {model_name}."
-            if e.code in (400, 404, 429, 500, 503):
-                continue
-            return None, f"AI service error (HTTP {e.code}). Please try again."
-        except Exception as e:
-            last_err = f"Failed to process receipt: {e}"
-            continue
+        for use_json_mime in (True, False):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(_build_payload(use_json_mime)).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                candidates = body.get("candidates") or []
+                if not candidates:
+                    last_err = "AI returned no candidates for this image."
+                    break
+                parts = candidates[0].get("content", {}).get("parts") or []
+                text = "".join(p.get("text", "") for p in parts).strip()
+                if text.startswith("```"):
+                    lines = text.splitlines()
+                    if lines and lines[0].startswith("```"):
+                        lines = lines[1:]
+                    if lines and lines[-1].strip() == "```":
+                        lines = lines[:-1]
+                    text = "\n".join(lines).strip()
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict) or "items" not in parsed:
+                    return None, "Could not interpret receipt structure from the image."
+                return parsed, None
+            except urllib.error.HTTPError as e:
+                detail = ""
+                try:
+                    detail = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
+                except Exception:
+                    pass
+                if "api key" in detail.lower() or e.code in (401, 403):
+                    return None, f"Gemini API auth error: {detail or f'HTTP {e.code}'}"
+                last_err = f"AI service error (HTTP {e.code}) on {model_name}: {detail}" if detail else f"AI service error (HTTP {e.code}) on {model_name}."
+                if e.code == 400 and use_json_mime:
+                    continue  # Retry same model without responseMimeType
+                if e.code in (400, 404, 429, 500, 503):
+                    break  # Try next model
+                return None, last_err
+            except Exception as e:
+                last_err = f"Failed to process receipt: {e}"
+                break
     return None, last_err or "AI service error. Please try again."
 
 

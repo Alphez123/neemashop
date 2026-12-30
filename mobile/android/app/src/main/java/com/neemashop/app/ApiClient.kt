@@ -1,6 +1,7 @@
 package com.neemashop.app
 
 import android.content.Context
+import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -8,6 +9,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Query
+import java.util.concurrent.TimeUnit
 
 data class SummaryResponse(
     val total_sales: Double = 0.0,
@@ -120,11 +122,22 @@ interface NeemaApiService {
 object ApiClient {
     private const val PREFS_NAME = "neema_prefs"
     private const val KEY_SERVER_URL = "server_url"
-    private const val DEFAULT_URL = "https://yourusername.pythonanywhere.com/"
+    private const val DEFAULT_URL = "https://neemashop.pythonanywhere.com/"
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun getServerUrl(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_SERVER_URL, DEFAULT_URL) ?: DEFAULT_URL
+        if (raw.contains("yourusername.pythonanywhere.com")) {
+            return DEFAULT_URL
+        }
         return if (raw.endsWith("/")) raw else "$raw/"
     }
 
@@ -139,6 +152,7 @@ object ApiClient {
     fun create(context: Context): NeemaApiService {
         return Retrofit.Builder()
             .baseUrl(getServerUrl(context))
+            .client(httpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(NeemaApiService::class.java)

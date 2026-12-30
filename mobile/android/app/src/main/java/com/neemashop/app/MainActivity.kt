@@ -7,18 +7,26 @@ import android.os.Bundle
 import android.util.Base64
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.neemashop.app.databinding.ActivityMainBinding
 import com.neemashop.app.databinding.ItemRowBinding
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import retrofit2.HttpException
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
@@ -52,9 +60,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var adapter: RowAdapter
     private var currentTab = 0
+    private var pendingCameraUri: Uri? = null
 
-    private val cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) processReceiptBitmap(bitmap)
+    private val cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pendingCameraUri
+        if (ok && uri != null) {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)?.let { processReceiptBitmap(it) }
+            }
+        }
     }
 
     private val galleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -103,7 +117,7 @@ class MainActivity : AppCompatActivity() {
     private fun showServerUrlDialog() {
         val input = EditText(this).apply {
             setText(ApiClient.getServerUrl(this@MainActivity))
-            hint = "https://yourusername.pythonanywhere.com"
+            hint = "https://neemashop.pythonanywhere.com"
         }
         AlertDialog.Builder(this)
             .setTitle("PythonAnywhere Server URL")
@@ -126,15 +140,45 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Scan Supplier Receipt")
             .setItems(options) { _, which ->
-                if (which == 0) cameraLauncher.launch(null)
-                else galleryLauncher.launch("image/*")
+                if (which == 0) {
+                    val imgFile = File(cacheDir, "receipt_capture_${System.currentTimeMillis()}.jpg")
+                    val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", imgFile)
+                    pendingCameraUri = uri
+                    cameraLauncher.launch(uri)
+                } else {
+                    galleryLauncher.launch("image/*")
+                }
             }
             .show()
     }
 
+    private fun downscaleBitmap(bitmap: Bitmap, maxDim: Int = 1600): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= maxDim && h <= maxDim) return bitmap
+        val scale = minOf(maxDim.toFloat() / w, maxDim.toFloat() / h)
+        return Bitmap.createScaledBitmap(bitmap, (w * scale).toInt(), (h * scale).toInt(), true)
+    }
+
+    private fun extractApiError(e: Exception): String {
+        if (e is HttpException) {
+            val body = e.response()?.errorBody()?.string().orEmpty()
+            if (body.isNotBlank()) {
+                try {
+                    val msg = JSONObject(body).optString("error")
+                    if (msg.isNotBlank()) return msg
+                } catch (_: Exception) {
+                }
+            }
+            return "HTTP ${e.code()}: ${e.message()}"
+        }
+        return e.message ?: "Unknown error"
+    }
+
     private fun processReceiptBitmap(bitmap: Bitmap) {
+        val scaled = downscaleBitmap(bitmap)
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 
         binding.swipeRefresh.isRefreshing = true
@@ -148,7 +192,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 showReceiptReviewDialog(res)
             } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "Scan error: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "Scan error: ${extractApiError(e)}", Toast.LENGTH_LONG).show()
             } finally {
                 binding.swipeRefresh.isRefreshing = false
             }
@@ -166,17 +210,31 @@ class MainActivity : AppCompatActivity() {
             "Calculated Total: ${money(res.calculated_total)}\n\n" +
             lines
 
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val tv = TextView(this).apply { text = msg }
+        val chkPaidCash = CheckBox(this).apply {
+            text = "Paid from Daily Sales Cash"
+            setPadding(0, pad / 2, 0, 0)
+        }
+        container.addView(tv)
+        container.addView(chkPaidCash)
+        val scroll = ScrollView(this).apply { addView(container) }
+
         AlertDialog.Builder(this)
             .setTitle("Review Extracted Purchases")
-            .setMessage(msg)
+            .setView(scroll)
             .setPositiveButton("Confirm & Save") { _, _ ->
-                saveScannedBatch(res)
+                saveScannedBatch(res, if (chkPaidCash.isChecked) 1 else 0)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun saveScannedBatch(res: ScanReceiptResponse) {
+    private fun saveScannedBatch(res: ScanReceiptResponse, paidFromCash: Int = 0) {
         val api = ApiClient.create(this)
         val batchItems = res.items.map {
             BatchPurchaseItem(
@@ -193,6 +251,7 @@ class MainActivity : AppCompatActivity() {
                         submission_id = UUID.randomUUID().toString(),
                         date = res.purchase_date,
                         supplier = res.supplier,
+                        paid_from_cash = paidFromCash,
                         items = batchItems
                     )
                 )
@@ -203,7 +262,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, resp.error ?: "Save failed", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "Save error: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "Save error: ${extractApiError(e)}", Toast.LENGTH_LONG).show()
             }
         }
     }

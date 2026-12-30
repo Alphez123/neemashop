@@ -3,7 +3,10 @@ import cloud_sync
 import excel_sync
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from PySide6.QtCore import Qt, QDate, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer, QUrl, QFileSystemWatcher
+import base64
+import urllib.request
+import urllib.error
+from PySide6.QtCore import Qt, QDate, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer, QUrl, QFileSystemWatcher, QThread, Signal
 from PySide6.QtGui import QFont, QColor, QKeySequence, QShortcut, QPalette, QPixmap, QDesktopServices, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -3822,6 +3825,13 @@ class Purchases(QWidget):
             "Purchases & Inbound Stock",
             "Receive new product batches, record pack & unit quantities, update buying/selling prices, and auto-update stock cycles"
         ), 1)
+        self.btn_scan_receipt = QPushButton("🧾 AI Scan Receipt")
+        self.btn_scan_receipt.setObjectName("secondaryBtn")
+        self.btn_scan_receipt.setCursor(Qt.PointingHandCursor)
+        self.btn_scan_receipt.setToolTip("Upload a receipt photo and extract purchase items automatically with AI")
+        self.btn_scan_receipt.clicked.connect(self.open_scan_receipt_dialog)
+        hdr_row.addWidget(self.btn_scan_receipt, 0, Qt.AlignVCenter)
+
         self.btn_top_add_stock = QPushButton("➕ Add Stock")
         self.btn_top_add_stock.setObjectName("primaryBtn")
         self.btn_top_add_stock.setCursor(Qt.PointingHandCursor)
@@ -4527,6 +4537,12 @@ class Purchases(QWidget):
             self.product.setCurrentIndex(target_idx)
             self.on_product_change()
 
+    def open_scan_receipt_dialog(self):
+        dlg = ScanReceiptDialog(self.main, self)
+        if dlg.exec():
+            self.refresh()
+            self.main.refresh_all()
+
     def attach(self):
         f, _ = QFileDialog.getOpenFileName(self, "Select Receipt File", "", "Documents & Images (*.png *.jpg *.jpeg *.webp *.pdf)")
         if f:
@@ -4969,6 +4985,508 @@ class Purchases(QWidget):
 
 
 
+def _load_receipt_ocr_module():
+    """Loads pwa/receipt_ocr.py dynamically so desktop & PWA share identical OCR/matching logic."""
+    import importlib.util
+    ocr_path = APP_DIR / "pwa" / "receipt_ocr.py"
+    if not ocr_path.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("pwa_receipt_ocr", str(ocr_path))
+    if not spec or not spec.loader:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class ScanReceiptWorker(QThread):
+    finished_ok = Signal(dict)
+    failed_err = Signal(str)
+
+    def __init__(self, image_path: str, db_products: list[dict], parent=None):
+        super().__init__(parent)
+        self.image_path = image_path
+        self.db_products = db_products
+
+    def run(self):
+        try:
+            with open(self.image_path, "rb") as f:
+                raw_bytes = f.read()
+
+            ocr_mod = _load_receipt_ocr_module()
+            filename = Path(self.image_path).name
+
+            if ocr_mod is not None:
+                opt_bytes, mime_type, err = ocr_mod.validate_and_optimize_image(raw_bytes, filename)
+                if err:
+                    self.failed_err.emit(err)
+                    return
+                if ocr_mod._get_gemini_api_key():
+                    parsed, ai_err = ocr_mod.extract_receipt_with_ai(opt_bytes, mime_type)
+                    if ai_err:
+                        self.failed_err.emit(ai_err)
+                        return
+                    matched = ocr_mod.match_products(parsed.get("items", []), self.db_products)
+                    calc_total = round(sum(float(i.get("total") or 0) for i in matched), 2)
+                    rec_total = float(parsed.get("receipt_total") or 0)
+                    self.finished_ok.emit({
+                        "supplier": str(parsed.get("supplier") or "").strip(),
+                        "purchase_date": str(parsed.get("purchase_date") or "").strip() or date.today().isoformat(),
+                        "receipt_total": rec_total,
+                        "calculated_total": calc_total,
+                        "items": matched,
+                    })
+                    return
+            else:
+                opt_bytes = raw_bytes
+
+            # Fall back to configured PWA cloud server /api/receipts/scan
+            cfg = app_config.load_config()
+            base_url = (cfg.get("pwa_url") or cfg.get("server_url") or "").strip().rstrip("/")
+            if not base_url.startswith("http"):
+                self.failed_err.emit("No local GEMINI_API_KEY and no cloud PWA URL configured in config.json.")
+                return
+
+            b64 = base64.b64encode(opt_bytes).decode("utf-8")
+            payload = json.dumps({
+                "image_base64": b64,
+                "filename": filename or "receipt.jpg",
+                "auth_token": "pwa_session_auth_ok",
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                f"{base_url}/api/receipts/scan",
+                data=payload,
+                headers={"Content-Type": "application/json", "Authorization": "Bearer pwa_session_auth_ok"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                err_txt = e.read().decode("utf-8", errors="ignore")
+                try:
+                    err_msg = json.loads(err_txt).get("error") or f"HTTP {e.code}"
+                except Exception:
+                    err_msg = f"HTTP {e.code}: {err_txt[:200]}"
+                self.failed_err.emit(err_msg)
+                return
+
+            if not data.get("success"):
+                self.failed_err.emit(data.get("error") or "Failed to scan receipt.")
+                return
+
+            # Re-match against desktop SQLite products
+            raw_items = [
+                {
+                    "name": it.get("matched_product_name") or it.get("extracted_name") or "",
+                    "qty": it.get("qty", 0),
+                    "unit_price": it.get("unit_price", 0),
+                    "total": it.get("total", 0),
+                }
+                for it in (data.get("items") or [])
+            ]
+            if ocr_mod is not None:
+                matched = ocr_mod.match_products(raw_items, self.db_products)
+            else:
+                matched = [
+                    {
+                        "extracted_name": it["name"],
+                        "matched_product_id": None,
+                        "matched_product_name": "",
+                        "is_matched": False,
+                        "qty": float(it["qty"] or 0),
+                        "unit_price": float(it["unit_price"] or 0),
+                        "total": float(it["total"] or 0),
+                    }
+                    for it in raw_items
+                ]
+
+            self.finished_ok.emit({
+                "supplier": str(data.get("supplier") or "").strip(),
+                "purchase_date": str(data.get("purchase_date") or "").strip() or date.today().isoformat(),
+                "receipt_total": float(data.get("receipt_total") or 0),
+                "calculated_total": round(sum(float(i.get("total") or 0) for i in matched), 2),
+                "items": matched,
+            })
+        except Exception as exc:
+            self.failed_err.emit(str(exc))
+
+
+class ScanReceiptDialog(QDialog):
+    """Desktop AI Receipt Scanner & Batch Purchase Importer."""
+    def __init__(self, main_win, parent=None):
+        super().__init__(parent or main_win)
+        self.main_win = main_win
+        self.selected_file = None
+        self.scanned_items = []
+        self.detected_total = 0.0
+        self.worker = None
+        self._product_names = []
+        self.setWindowTitle("AI Receipt Scanner")
+        screen = self.screen() if hasattr(self, "screen") and self.screen() else QApplication.primaryScreen()
+        avail_h = screen.availableGeometry().height() if screen else 760
+        avail_w = screen.availableGeometry().width() if screen else 1100
+        self.resize(min(860, int(avail_w * 0.85)), min(680, int(avail_h * 0.88)))
+        self.setup_ui()
+
+    def setup_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 16)
+        root.setSpacing(12)
+
+        hdr = QHBoxLayout()
+        ico = QLabel("🧾")
+        ico.setStyleSheet("font-size: 26px;")
+        tbox = QVBoxLayout()
+        t1 = QLabel("AI Receipt Scanner")
+        t1.setStyleSheet("font-size: 17px; font-weight: 800; color: #0f172a;")
+        t2 = QLabel("Upload a supplier receipt photo to automatically extract items, match products, and record purchases.")
+        t2.setStyleSheet("font-size: 12px; color: #64748b;")
+        tbox.addWidget(t1)
+        tbox.addWidget(t2)
+        hdr.addWidget(ico)
+        hdr.addLayout(tbox, 1)
+        root.addLayout(hdr)
+
+        # Upload Bar
+        up_box = QFrame()
+        up_box.setStyleSheet("background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 10px;")
+        up_lay = QHBoxLayout(up_box)
+        up_lay.setSpacing(12)
+
+        self.preview_lbl = QLabel("No image")
+        self.preview_lbl.setFixedSize(72, 72)
+        self.preview_lbl.setAlignment(Qt.AlignCenter)
+        self.preview_lbl.setStyleSheet("background: #e2e8f0; color: #64748b; border-radius: 6px; font-size: 11px;")
+        up_lay.addWidget(self.preview_lbl)
+
+        info_col = QVBoxLayout()
+        self.lbl_file = QLabel("Select a JPG, PNG, or WEBP receipt photo to scan.")
+        self.lbl_file.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        self.lbl_status = QLabel("")
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #4f46e5; font-weight: 700;")
+        self.lbl_status.setWordWrap(True)
+        info_col.addWidget(self.lbl_file)
+        info_col.addWidget(self.lbl_status)
+        up_lay.addLayout(info_col, 1)
+
+        self.btn_browse = QPushButton("📷 Choose Image...")
+        self.btn_browse.setObjectName("secondaryBtn")
+        self.btn_browse.setCursor(Qt.PointingHandCursor)
+        self.btn_browse.clicked.connect(self.browse_image)
+        up_lay.addWidget(self.btn_browse)
+
+        self.btn_extract = QPushButton("✨ Extract with AI")
+        self.btn_extract.setObjectName("primaryBtn")
+        self.btn_extract.setCursor(Qt.PointingHandCursor)
+        self.btn_extract.setEnabled(False)
+        self.btn_extract.clicked.connect(self.start_scan)
+        up_lay.addWidget(self.btn_extract)
+
+        root.addWidget(up_box)
+
+        # Metadata Row
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(10)
+        meta_row.addWidget(QLabel("Date:"))
+        self.date_edit = QDateEdit(QDate.currentDate())
+        self.date_edit.setCalendarPopup(True)
+        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        meta_row.addWidget(self.date_edit)
+
+        meta_row.addWidget(QLabel("Supplier:"))
+        self.supplier_edit = QLineEdit()
+        self.supplier_edit.setPlaceholderText("Supplier name")
+        meta_row.addWidget(self.supplier_edit, 1)
+
+        self.chk_paid_cash = QCheckBox("💵 Paid from Daily Sales Cash")
+        meta_row.addWidget(self.chk_paid_cash)
+        root.addLayout(meta_row)
+
+        # Editable Review Table
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["Product Name", "Match", "Qty", "Unit BP (KSh)", "Total (KSh)", ""])
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        self.table.setAlternatingRowColors(True)
+        self.table.itemChanged.connect(self.on_table_item_changed)
+        root.addWidget(self.table, 1)
+
+        # Totals & Options Bar
+        tot_row = QHBoxLayout()
+        self.lbl_receipt_total = QLabel("Receipt Total: KSh 0.00")
+        self.lbl_receipt_total.setStyleSheet("font-size: 13px; font-weight: 700; color: #334155;")
+        self.lbl_calc_total = QLabel("Calculated Total: KSh 0.00")
+        self.lbl_calc_total.setStyleSheet("font-size: 13px; font-weight: 800; color: #0f172a;")
+        self.lbl_discrepancy = QLabel("")
+        self.lbl_discrepancy.setStyleSheet("font-size: 12px; font-weight: 700; color: #d97706;")
+        tot_row.addWidget(self.lbl_receipt_total)
+        tot_row.addSpacing(16)
+        tot_row.addWidget(self.lbl_calc_total)
+        tot_row.addSpacing(12)
+        tot_row.addWidget(self.lbl_discrepancy, 1)
+
+        self.chk_attach_photo = QCheckBox("📎 Save photo to Receipts tab")
+        self.chk_attach_photo.setChecked(True)
+        tot_row.addWidget(self.chk_attach_photo)
+        root.addLayout(tot_row)
+
+        # Footer Buttons
+        btn_row = QHBoxLayout()
+        btn_add_row = QPushButton("➕ Add Row")
+        btn_add_row.setObjectName("secondaryBtn")
+        btn_add_row.clicked.connect(self.add_blank_row)
+        btn_row.addWidget(btn_add_row)
+        btn_row.addStretch()
+
+        btn_cancel = QPushButton("Cancel")
+        btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(btn_cancel)
+
+        self.btn_save = QPushButton("📥 Confirm & Save Purchases")
+        self.btn_save.setObjectName("primaryBtn")
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.setEnabled(False)
+        self.btn_save.clicked.connect(self.save_purchases)
+        btn_row.addWidget(self.btn_save)
+        root.addLayout(btn_row)
+
+    def browse_image(self):
+        f, _ = QFileDialog.getOpenFileName(
+            self, "Select Receipt Photo", "",
+            "Images (*.png *.jpg *.jpeg *.webp)"
+        )
+        if not f:
+            return
+        self.selected_file = f
+        p = Path(f)
+        self.lbl_file.setText(f"✓ {p.name}")
+        self.lbl_file.setStyleSheet("font-size: 12px; color: #059669; font-weight: 700;")
+        self.lbl_status.setText("")
+        pix = QPixmap(f)
+        if not pix.isNull():
+            self.preview_lbl.setPixmap(pix.scaled(72, 72, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.btn_extract.setEnabled(True)
+
+    def start_scan(self):
+        if not self.selected_file:
+            return
+        self.btn_extract.setEnabled(False)
+        self.btn_browse.setEnabled(False)
+        self.btn_save.setEnabled(False)
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #4f46e5; font-weight: 700;")
+        self.lbl_status.setText("⏳ Analyzing receipt with Gemini AI...")
+
+        c = conn()
+        db_products = [dict(r) for r in c.execute("SELECT id, name, category, bp, sp, stock FROM products ORDER BY name ASC").fetchall()]
+        c.close()
+        self._product_names = [p["name"] for p in db_products]
+
+        self.worker = ScanReceiptWorker(self.selected_file, db_products, self)
+        self.worker.finished_ok.connect(self.on_scan_success)
+        self.worker.failed_err.connect(self.on_scan_error)
+        self.worker.start()
+
+    def on_scan_error(self, msg: str):
+        self.btn_extract.setEnabled(True)
+        self.btn_browse.setEnabled(True)
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #dc2626; font-weight: 700;")
+        self.lbl_status.setText(f"❌ {msg}")
+        QMessageBox.warning(self, "Receipt Scan Error", msg)
+
+    def on_scan_success(self, data: dict):
+        self.btn_extract.setEnabled(True)
+        self.btn_browse.setEnabled(True)
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #059669; font-weight: 700;")
+        items = data.get("items") or []
+        self.lbl_status.setText(f"✅ Extracted {len(items)} item(s). Review below and save.")
+
+        d_str = data.get("purchase_date") or ""
+        if d_str:
+            try:
+                d_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
+                self.date_edit.setDate(QDate(d_obj.year, d_obj.month, d_obj.day))
+            except Exception:
+                pass
+        self.supplier_edit.setText(data.get("supplier") or "")
+        self.detected_total = float(data.get("receipt_total") or 0)
+        self.lbl_receipt_total.setText(f"Receipt Total: {money(self.detected_total)}")
+
+        self.scanned_items = items
+        self.populate_table()
+        self.btn_save.setEnabled(len(self.scanned_items) > 0)
+
+    def add_blank_row(self):
+        self.scanned_items.append({
+            "extracted_name": "",
+            "matched_product_name": "",
+            "is_matched": False,
+            "qty": 1.0,
+            "unit_price": 0.0,
+            "total": 0.0,
+        })
+        self.populate_table()
+        self.btn_save.setEnabled(True)
+
+    def populate_table(self):
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        existing_low = {n.lower(): n for n in self._product_names}
+
+        for row_idx, item in enumerate(self.scanned_items):
+            self.table.insertRow(row_idx)
+            name = (item.get("matched_product_name") if item.get("is_matched") else item.get("extracted_name")) or ""
+            is_matched = name.strip().lower() in existing_low
+
+            self.table.setItem(row_idx, 0, QTableWidgetItem(name))
+            badge_item = QTableWidgetItem("✓ Matched" if is_matched else "⚠ New")
+            badge_item.setFlags(badge_item.flags() & ~Qt.ItemIsEditable)
+            badge_item.setForeground(QColor("#059669" if is_matched else "#d97706"))
+            self.table.setItem(row_idx, 1, badge_item)
+
+            self.table.setItem(row_idx, 2, QTableWidgetItem(f"{float(item.get('qty') or 0):g}"))
+            self.table.setItem(row_idx, 3, QTableWidgetItem(f"{float(item.get('unit_price') or 0):.2f}"))
+            self.table.setItem(row_idx, 4, QTableWidgetItem(f"{float(item.get('total') or 0):.2f}"))
+
+            btn_del = QPushButton("✕")
+            btn_del.setCursor(Qt.PointingHandCursor)
+            btn_del.setStyleSheet("color: #dc2626; font-weight: 700; border: none; background: transparent;")
+            btn_del.clicked.connect(lambda _, r=row_idx: self.remove_row(r))
+            self.table.setCellWidget(row_idx, 5, btn_del)
+
+        self.table.blockSignals(False)
+        self.update_totals()
+
+    def remove_row(self, row_idx: int):
+        if 0 <= row_idx < len(self.scanned_items):
+            self.scanned_items.pop(row_idx)
+            self.populate_table()
+            self.btn_save.setEnabled(len(self.scanned_items) > 0)
+
+    def on_table_item_changed(self, item: QTableWidgetItem):
+        r = item.row()
+        col = item.column()
+        if not (0 <= r < len(self.scanned_items)):
+            return
+        self.table.blockSignals(True)
+        try:
+            if col == 0:
+                val = item.text().strip()
+                existing_low = {n.lower(): n for n in self._product_names}
+                matched = val.lower() in existing_low
+                self.scanned_items[r]["extracted_name"] = val
+                self.scanned_items[r]["matched_product_name"] = existing_low.get(val.lower(), "")
+                self.scanned_items[r]["is_matched"] = matched
+                b_item = self.table.item(r, 1)
+                if b_item:
+                    b_item.setText("✓ Matched" if matched else "⚠ New")
+                    b_item.setForeground(QColor("#059669" if matched else "#d97706"))
+            elif col in (2, 3):
+                q = float(self.table.item(r, 2).text() or 0)
+                bp = float(self.table.item(r, 3).text() or 0)
+                tot = round(q * bp, 2)
+                self.scanned_items[r]["qty"] = q
+                self.scanned_items[r]["unit_price"] = bp
+                self.scanned_items[r]["total"] = tot
+                self.table.item(r, 4).setText(f"{tot:.2f}")
+            elif col == 4:
+                tot = float(item.text() or 0)
+                self.scanned_items[r]["total"] = tot
+        except ValueError:
+            pass
+        finally:
+            self.table.blockSignals(False)
+            self.update_totals()
+
+    def update_totals(self):
+        calc = round(sum(float(i.get("total") or 0) for i in self.scanned_items), 2)
+        self.lbl_calc_total.setText(f"Calculated Total: {money(calc)}")
+        if self.detected_total > 0 and abs(calc - self.detected_total) > 1.0:
+            diff = calc - self.detected_total
+            self.lbl_discrepancy.setText(f"⚠️ Discrepancy: {money(diff)}")
+        else:
+            self.lbl_discrepancy.setText("")
+
+    def save_purchases(self):
+        if not self.scanned_items:
+            QMessageBox.warning(self, "No Items", "No receipt items to save.")
+            return
+
+        p_date = self.date_edit.date().toString("yyyy-MM-dd")
+        supplier = self.supplier_edit.text().strip()
+        paid_from_cash = 1 if self.chk_paid_cash.isChecked() else 0
+
+        receipt_dest = ""
+        if self.chk_attach_photo.isChecked() and self.selected_file and Path(self.selected_file).exists():
+            src_path = Path(self.selected_file)
+            dest_filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S_')}{src_path.name}"
+            dest_path = RECEIPTS_DIR / dest_filename
+            try:
+                shutil.copy2(self.selected_file, dest_path)
+                receipt_dest = str(dest_path)
+            except Exception:
+                receipt_dest = ""
+
+        c = conn()
+        saved = 0
+        try:
+            if receipt_dest:
+                c.execute("""
+                    INSERT INTO receipt_photos (receipt_date, file_path, filename, title, created_at)
+                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """, (p_date, receipt_dest, Path(receipt_dest).name, f"AI Receipt - {supplier}" if supplier else "AI Scanned Receipt"))
+
+            for row_idx in range(self.table.rowCount()):
+                name = (self.table.item(row_idx, 0).text() or "").strip()
+                if not name:
+                    continue
+                try:
+                    qty = float(self.table.item(row_idx, 2).text() or 0)
+                    bp = float(self.table.item(row_idx, 3).text() or 0)
+                    tot = float(self.table.item(row_idx, 4).text() or 0)
+                except ValueError:
+                    continue
+                if qty <= 0:
+                    continue
+                if tot <= 0 and bp > 0:
+                    tot = round(qty * bp, 2)
+                if bp <= 0 and tot > 0:
+                    bp = round(tot / qty, 2)
+
+                prod = c.execute("SELECT id FROM products WHERE LOWER(name) = LOWER(?)", (name,)).fetchone()
+                if prod:
+                    pid = prod["id"]
+                    c.execute("UPDATE products SET bp = ? WHERE id = ?", (bp, pid))
+                else:
+                    cur = c.execute("""
+                        INSERT INTO products(name, category, bp, sp, stock, pack_size, reorder_level)
+                        VALUES(?, 'General', ?, 0, ?, 1, 5)
+                    """, (name, bp, qty))
+                    pid = cur.lastrowid
+
+                c.execute("""
+                    INSERT INTO purchases(purchase_date, product_id, supplier, qty, bp, total, receipt, notes, paid_from_cash)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, 'Scanned Receipt', ?)
+                """, (p_date, pid, supplier, qty, bp, tot, receipt_dest, paid_from_cash))
+                saved += 1
+
+            sync_daily_sales_stock_spent(c, p_date)
+            c.commit()
+        except Exception as e:
+            c.rollback()
+            c.close()
+            QMessageBox.critical(self, "Save Error", f"Could not save receipt purchases:\n{e}")
+            return
+        c.close()
+
+        QMessageBox.information(self, "Saved", f"Successfully saved {saved} purchase item(s) from the receipt!")
+        self.accept()
+
+
 class AddReceiptPhotoDialog(QDialog):
     def __init__(self, parent=None, default_date=None):
         super().__init__(parent)
@@ -5170,6 +5688,13 @@ class Receipts(QWidget):
             "Receipts",
             "Select any date to view attached receipt photos, or press Add Receipt to attach a new photo."
         ), 1)
+
+        self.btn_scan_receipt = QPushButton("🧾 AI Scan Receipt")
+        self.btn_scan_receipt.setObjectName("secondaryBtn")
+        self.btn_scan_receipt.setCursor(Qt.PointingHandCursor)
+        self.btn_scan_receipt.setToolTip("Scan a receipt photo with AI to automatically extract and record purchases")
+        self.btn_scan_receipt.clicked.connect(self.open_scan_receipt_dialog)
+        header_row.addWidget(self.btn_scan_receipt, 0, Qt.AlignVCenter)
 
         self.btn_new_receipt = QPushButton("➕ Add Receipt")
         self.btn_new_receipt.setObjectName("primaryBtn")
@@ -5445,6 +5970,12 @@ class Receipts(QWidget):
             self.photos_layout.addWidget(card)
 
         self.photos_layout.addStretch()
+
+    def open_scan_receipt_dialog(self):
+        dlg = ScanReceiptDialog(self.main, self)
+        if dlg.exec():
+            self.refresh()
+            self.main.refresh_all()
 
     def open_add_receipt_dialog(self, preselected_date=None):
         dlg = AddReceiptPhotoDialog(self, default_date=preselected_date or self._selected_date)
