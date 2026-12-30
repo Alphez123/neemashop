@@ -70,7 +70,21 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
     }
 
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash-latest"]
+    try:
+        list_req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}")
+        with urllib.request.urlopen(list_req, timeout=15) as lr:
+            mdata = json.loads(lr.read().decode("utf-8"))
+        avail = [
+            m["name"].replace("models/", "")
+            for m in mdata.get("models", [])
+            if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m.get("name", "").lower()
+        ]
+        if avail:
+            models_to_try = avail[:3]
+    except Exception:
+        pass
+
     last_err = None
     for model_name in models_to_try:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
