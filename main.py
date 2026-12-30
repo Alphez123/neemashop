@@ -5150,21 +5150,29 @@ class ScanReceiptDialog(QDialog):
 
         # Upload Bar
         up_box = QFrame()
-        up_box.setStyleSheet("background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 10px;")
+        up_box.setObjectName("scanUploadBox")
+        up_box.setStyleSheet("""
+            QFrame#scanUploadBox {
+                background: #f8fafc;
+                border: 1.5px dashed #cbd5e1;
+                border-radius: 10px;
+                padding: 10px;
+            }
+        """)
         up_lay = QHBoxLayout(up_box)
         up_lay.setSpacing(12)
 
         self.preview_lbl = QLabel("No image")
         self.preview_lbl.setFixedSize(72, 72)
         self.preview_lbl.setAlignment(Qt.AlignCenter)
-        self.preview_lbl.setStyleSheet("background: #e2e8f0; color: #64748b; border-radius: 6px; font-size: 11px;")
+        self.preview_lbl.setStyleSheet("background: #e2e8f0; color: #64748b; border: none; border-radius: 6px; font-size: 11px;")
         up_lay.addWidget(self.preview_lbl)
 
         info_col = QVBoxLayout()
         self.lbl_file = QLabel("Select a JPG, PNG, or WEBP receipt photo to scan.")
-        self.lbl_file.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        self.lbl_file.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600; border: none; background: transparent;")
         self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("font-size: 12px; color: #4f46e5; font-weight: 700;")
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #4f46e5; font-weight: 700; border: none; background: transparent;")
         self.lbl_status.setWordWrap(True)
         info_col.addWidget(self.lbl_file)
         info_col.addWidget(self.lbl_status)
@@ -5178,6 +5186,18 @@ class ScanReceiptDialog(QDialog):
 
         self.btn_extract = QPushButton("✨ Extract with AI")
         self.btn_extract.setObjectName("primaryBtn")
+        self.btn_extract.setStyleSheet("""
+            QPushButton {
+                background-color: #4f46e5;
+                color: #ffffff;
+                font-weight: 700;
+                border: none;
+                border-radius: 8px;
+                padding: 8px 16px;
+            }
+            QPushButton:hover { background-color: #4338ca; }
+            QPushButton:disabled { background-color: #cbd5e1; color: #64748b; }
+        """)
         self.btn_extract.setCursor(Qt.PointingHandCursor)
         self.btn_extract.setEnabled(False)
         self.btn_extract.clicked.connect(self.start_scan)
@@ -5265,7 +5285,7 @@ class ScanReceiptDialog(QDialog):
         self.selected_file = f
         p = Path(f)
         self.lbl_file.setText(f"✓ {p.name}")
-        self.lbl_file.setStyleSheet("font-size: 12px; color: #059669; font-weight: 700;")
+        self.lbl_file.setStyleSheet("font-size: 12px; color: #059669; font-weight: 700; border: none; background: transparent;")
         self.lbl_status.setText("")
         pix = QPixmap(f)
         if not pix.isNull():
@@ -5278,7 +5298,7 @@ class ScanReceiptDialog(QDialog):
         self.btn_extract.setEnabled(False)
         self.btn_browse.setEnabled(False)
         self.btn_save.setEnabled(False)
-        self.lbl_status.setStyleSheet("font-size: 12px; color: #4f46e5; font-weight: 700;")
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #4f46e5; font-weight: 700; border: none; background: transparent;")
         self.lbl_status.setText("⏳ Analyzing receipt with Gemini AI...")
 
         c = conn()
@@ -5294,14 +5314,20 @@ class ScanReceiptDialog(QDialog):
     def on_scan_error(self, msg: str):
         self.btn_extract.setEnabled(True)
         self.btn_browse.setEnabled(True)
-        self.lbl_status.setStyleSheet("font-size: 12px; color: #dc2626; font-weight: 700;")
-        self.lbl_status.setText(f"❌ {msg}")
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #dc2626; font-weight: 700; border: none; background: transparent;")
+        if msg.strip() == "AI service error (HTTP 400). Please try again.":
+            msg = (
+                "PythonAnywhere server returned the old 'HTTP 400' error.\n\n"
+                "Please update & reload the PWA on PythonAnywhere (git pull in ~/pwa and click Reload in the Web tab), "
+                "and check that GEMINI_API_KEY is valid on PythonAnywhere."
+            )
+        self.lbl_status.setText(f"❌ {msg.splitlines()[0]}")
         QMessageBox.warning(self, "Receipt Scan Error", msg)
 
     def on_scan_success(self, data: dict):
         self.btn_extract.setEnabled(True)
         self.btn_browse.setEnabled(True)
-        self.lbl_status.setStyleSheet("font-size: 12px; color: #059669; font-weight: 700;")
+        self.lbl_status.setStyleSheet("font-size: 12px; color: #059669; font-weight: 700; border: none; background: transparent;")
         items = data.get("items") or []
         self.lbl_status.setText(f"✅ Extracted {len(items)} item(s). Review below and save.")
 
