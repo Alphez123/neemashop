@@ -70,18 +70,26 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
     }
 
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash-latest"]
+    preferred_models = [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+        "gemini-1.5-flash",
+    ]
+    models_to_try = list(preferred_models)
     try:
         list_req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}")
         with urllib.request.urlopen(list_req, timeout=15) as lr:
             mdata = json.loads(lr.read().decode("utf-8"))
-        avail = [
+        avail = {
             m["name"].replace("models/", "")
             for m in mdata.get("models", [])
             if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m.get("name", "").lower()
-        ]
+        }
         if avail:
-            models_to_try = avail[:3]
+            filtered = [m for m in preferred_models if m in avail]
+            if filtered:
+                models_to_try = filtered
     except Exception:
         pass
 
@@ -105,13 +113,14 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
                 return None, "Could not interpret receipt structure from the image."
             return parsed, None
         except urllib.error.HTTPError as e:
-            if e.code == 404:
-                last_err = f"Model {model_name} not found (HTTP 404)."
+            last_err = f"AI service error (HTTP {e.code}) on {model_name}."
+            if e.code in (400, 404, 429, 500, 503):
                 continue
             return None, f"AI service error (HTTP {e.code}). Please try again."
         except Exception as e:
-            return None, f"Failed to process receipt: {e}"
-    return None, last_err or "AI service error (HTTP 404). Please try again."
+            last_err = f"Failed to process receipt: {e}"
+            continue
+    return None, last_err or "AI service error. Please try again."
 
 
 def match_products(items: list[dict], db_products: list[dict]) -> list[dict]:
