@@ -104,25 +104,39 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
         }
 
     preferred_models = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash-lite",
         "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-2.0-flash-lite",
-        "gemini-1.5-flash",
     ]
     models_to_try = list(preferred_models)
     try:
         list_req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}")
         with urllib.request.urlopen(list_req, timeout=15) as lr:
             mdata = json.loads(lr.read().decode("utf-8"))
-        avail = {
+        avail = [
             m["name"].replace("models/", "")
             for m in mdata.get("models", [])
             if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m.get("name", "").lower()
-        }
-        if avail:
-            filtered = [m for m in preferred_models if m in avail]
-            if filtered:
-                models_to_try = filtered
+        ]
+        avail_set = set(avail)
+        if avail_set:
+            filtered = [m for m in preferred_models if m in avail_set]
+            # Append other general text/vision flash models (excluding tts, image-gen, transcribe, computer-use)
+            extras = [
+                m for m in avail
+                if m not in filtered
+                and "flash" in m
+                and not any(bad in m for bad in ("tts", "image", "transcribe", "computer-use", "banana"))
+            ]
+            combined = filtered + extras
+            if combined:
+                models_to_try = combined
     except urllib.error.HTTPError as e:
         try:
             err_msg = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
