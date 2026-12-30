@@ -70,27 +70,34 @@ def extract_receipt_with_ai(image_bytes: bytes, mime_type: str) -> tuple[dict | 
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
     }
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-        text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-        if text.startswith("```"):
-            text = text.strip("`").lstrip("json").strip()
-        parsed = json.loads(text)
-        if not isinstance(parsed, dict) or "items" not in parsed:
-            return None, "Could not interpret receipt structure from the image."
-        return parsed, None
-    except urllib.error.HTTPError as e:
-        return None, f"AI service error (HTTP {e.code}). Please try again."
-    except Exception as e:
-        return None, f"Failed to process receipt: {e}"
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    last_err = None
+    for model_name in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if text.startswith("```"):
+                text = text.strip("`").lstrip("json").strip()
+            parsed = json.loads(text)
+            if not isinstance(parsed, dict) or "items" not in parsed:
+                return None, "Could not interpret receipt structure from the image."
+            return parsed, None
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                last_err = f"Model {model_name} not found (HTTP 404)."
+                continue
+            return None, f"AI service error (HTTP {e.code}). Please try again."
+        except Exception as e:
+            return None, f"Failed to process receipt: {e}"
+    return None, last_err or "AI service error (HTTP 404). Please try again."
 
 
 def match_products(items: list[dict], db_products: list[dict]) -> list[dict]:
