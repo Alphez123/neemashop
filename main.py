@@ -5225,7 +5225,7 @@ class ScanReceiptDialog(QDialog):
 
         # Editable Review Table
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Product Name", "Match", "Qty", "Unit BP (KSh)", "Total (KSh)", ""])
+        self.table.setHorizontalHeaderLabels(["Product Name", "Match", "Qty", "Unit BP (KSh)", "Total (KSh)", "Actions"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -5233,7 +5233,10 @@ class ScanReceiptDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
         self.table.setAlternatingRowColors(True)
-        self.table.itemChanged.connect(self.on_table_item_changed)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.itemDoubleClicked.connect(lambda item: self.edit_row(item.row()))
         root.addWidget(self.table, 1)
 
         # Totals & Options Bar
@@ -5410,14 +5413,124 @@ class ScanReceiptDialog(QDialog):
             self.table.setItem(row_idx, 3, QTableWidgetItem(f"{float(item.get('unit_price') or 0):.2f}"))
             self.table.setItem(row_idx, 4, QTableWidgetItem(f"{float(item.get('total') or 0):.2f}"))
 
+            act_widget = QWidget()
+            act_lay = QHBoxLayout(act_widget)
+            act_lay.setContentsMargins(4, 2, 4, 2)
+            act_lay.setSpacing(6)
+
+            btn_edit = QPushButton("✏️ Edit")
+            btn_edit.setCursor(Qt.PointingHandCursor)
+            btn_edit.setToolTip("Edit this item (or double-click the row)")
+            btn_edit.setStyleSheet("color: #4f46e5; font-weight: 700; border: 1px solid #c7d2fe; background: #eef2ff; border-radius: 5px; padding: 3px 8px; font-size: 11px;")
+            btn_edit.clicked.connect(lambda _, r=row_idx: self.edit_row(r))
+            act_lay.addWidget(btn_edit)
+
             btn_del = QPushButton("✕")
             btn_del.setCursor(Qt.PointingHandCursor)
-            btn_del.setStyleSheet("color: #dc2626; font-weight: 700; border: none; background: transparent;")
+            btn_del.setToolTip("Remove this item")
+            btn_del.setStyleSheet("color: #dc2626; font-weight: 700; border: 1px solid #fecaca; background: #fef2f2; border-radius: 5px; padding: 3px 7px; font-size: 11px;")
             btn_del.clicked.connect(lambda _, r=row_idx: self.remove_row(r))
-            self.table.setCellWidget(row_idx, 5, btn_del)
+            act_lay.addWidget(btn_del)
+
+            self.table.setCellWidget(row_idx, 5, act_widget)
 
         self.table.blockSignals(False)
         self.update_totals()
+
+    def edit_row(self, row_idx: int):
+        if not (0 <= row_idx < len(self.scanned_items)):
+            return
+        item = self.scanned_items[row_idx]
+        cur_name = (item.get("matched_product_name") if item.get("is_matched") else item.get("extracted_name")) or ""
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Edit Scanned Item")
+        dlg.setMinimumWidth(420)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(12)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        cmb_name = QComboBox()
+        cmb_name.setEditable(True)
+        cmb_name.setInsertPolicy(QComboBox.NoInsert)
+        for pn in self._product_names:
+            cmb_name.addItem(pn)
+        if cmb_name.completer():
+            cmb_name.completer().setFilterMode(Qt.MatchContains)
+            cmb_name.completer().setCaseSensitivity(Qt.CaseInsensitive)
+        cmb_name.setEditText(cur_name)
+        form.addRow("Product Name:", cmb_name)
+
+        sp_qty = QDoubleSpinBox()
+        sp_qty.setRange(0.0, 999999.0)
+        sp_qty.setDecimals(2)
+        sp_qty.setValue(float(item.get("qty") or 0))
+        form.addRow("Quantity:", sp_qty)
+
+        sp_bp = QDoubleSpinBox()
+        sp_bp.setRange(0.0, 999999.0)
+        sp_bp.setDecimals(2)
+        sp_bp.setPrefix("KSh ")
+        sp_bp.setValue(float(item.get("unit_price") or 0))
+        form.addRow("Unit BP:", sp_bp)
+
+        sp_tot = QDoubleSpinBox()
+        sp_tot.setRange(0.0, 999999999.0)
+        sp_tot.setDecimals(2)
+        sp_tot.setPrefix("KSh ")
+        sp_tot.setValue(float(item.get("total") or 0))
+        form.addRow("Total:", sp_tot)
+
+        syncing = {"active": False}
+
+        def _sync_total():
+            if syncing["active"]:
+                return
+            syncing["active"] = True
+            sp_tot.setValue(round(sp_qty.value() * sp_bp.value(), 2))
+            syncing["active"] = False
+
+        def _sync_bp():
+            if syncing["active"]:
+                return
+            q = sp_qty.value()
+            if q > 0:
+                syncing["active"] = True
+                sp_bp.setValue(round(sp_tot.value() / q, 2))
+                syncing["active"] = False
+
+        sp_qty.valueChanged.connect(_sync_total)
+        sp_bp.valueChanged.connect(_sync_total)
+        sp_tot.valueChanged.connect(_sync_bp)
+
+        lay.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        b_cancel = QPushButton("Cancel")
+        b_cancel.clicked.connect(dlg.reject)
+        btns.addWidget(b_cancel)
+        b_ok = QPushButton("💾 Save Item")
+        b_ok.setObjectName("primaryBtn")
+        b_ok.setDefault(True)
+        b_ok.clicked.connect(dlg.accept)
+        btns.addWidget(b_ok)
+        lay.addLayout(btns)
+
+        if dlg.exec():
+            new_name = cmb_name.currentText().strip()
+            existing_low = {n.lower(): n for n in self._product_names}
+            matched = new_name.lower() in existing_low
+            self.scanned_items[row_idx]["extracted_name"] = new_name
+            self.scanned_items[row_idx]["matched_product_name"] = existing_low.get(new_name.lower(), "")
+            self.scanned_items[row_idx]["is_matched"] = matched
+            self.scanned_items[row_idx]["qty"] = sp_qty.value()
+            self.scanned_items[row_idx]["unit_price"] = sp_bp.value()
+            self.scanned_items[row_idx]["total"] = sp_tot.value()
+            self.populate_table()
 
     def remove_row(self, row_idx: int):
         if 0 <= row_idx < len(self.scanned_items):

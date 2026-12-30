@@ -1,5 +1,6 @@
 package com.neemashop.app
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -17,12 +18,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.neemashop.app.databinding.ActivityMainBinding
 import com.neemashop.app.databinding.ItemRowBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import retrofit2.HttpException
 import java.io.ByteArrayOutputStream
@@ -65,17 +69,13 @@ class MainActivity : AppCompatActivity() {
     private val cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = pendingCameraUri
         if (ok && uri != null) {
-            contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)?.let { processReceiptBitmap(it) }
-            }
+            processReceiptUris(listOf(uri))
         }
     }
 
-    private val galleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)?.let { processReceiptBitmap(it) }
-            }
+    private val galleryLauncher = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            processReceiptUris(uris)
         }
     }
 
@@ -104,6 +104,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         loadData()
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        val type = intent.type ?: ""
+        if (!type.startsWith("image/")) return
+
+        when (action) {
+            Intent.ACTION_SEND -> {
+                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (uri != null) {
+                    intent.action = ""
+                    processReceiptUris(listOf(uri))
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (!uris.isNullOrEmpty()) {
+                    intent.action = ""
+                    processReceiptUris(uris)
+                }
+            }
+        }
     }
 
     private fun money(v: Double): String {
@@ -136,7 +167,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showScanSourceDialog() {
-        val options = arrayOf("Take Photo (Camera)", "Choose from Gallery")
+        val options = arrayOf("Take Photo (Camera)", "Choose Photos from Gallery (1 or more)")
         AlertDialog.Builder(this)
             .setTitle("Scan Supplier Receipt")
             .setItems(options) { _, which ->
@@ -175,37 +206,96 @@ class MainActivity : AppCompatActivity() {
         return e.message ?: "Unknown error"
     }
 
-    private fun processReceiptBitmap(bitmap: Bitmap) {
-        val scaled = downscaleBitmap(bitmap)
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-        val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-
+    private fun processReceiptUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         binding.swipeRefresh.isRefreshing = true
         val api = ApiClient.create(this)
+        val totalCount = uris.size
+        if (totalCount > 1) {
+            Toast.makeText(this, "Extracting $totalCount receipt images with AI...", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Extracting receipt items with AI...", Toast.LENGTH_SHORT).show()
+        }
+
         lifecycleScope.launch {
+            val allItems = mutableListOf<ScannedItem>()
+            val suppliers = linkedSetOf<String>()
+            var firstDate = ""
+            var sumReceiptTotal = 0.0
+            var sumCalcTotal = 0.0
+            var successCount = 0
+            var lastError: String? = null
+
             try {
-                val res = api.scanReceipt(body = ScanReceiptRequest(image_base64 = b64))
-                if (!res.success) {
-                    Toast.makeText(this@MainActivity, res.error ?: "Scan failed", Toast.LENGTH_LONG).show()
+                for ((idx, uri) in uris.withIndex()) {
+                    try {
+                        val b64 = withContext(Dispatchers.IO) {
+                            val bitmap = contentResolver.openInputStream(uri)?.use { stream ->
+                                BitmapFactory.decodeStream(stream)
+                            } ?: return@withContext null
+                            val scaled = downscaleBitmap(bitmap)
+                            val out = ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                            if (scaled !== bitmap) scaled.recycle()
+                            bitmap.recycle()
+                            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                        }
+                        if (b64 == null) {
+                            lastError = "Could not decode image #${idx + 1}"
+                            continue
+                        }
+
+                        val res = api.scanReceipt(body = ScanReceiptRequest(image_base64 = b64))
+                        if (!res.success) {
+                            lastError = res.error ?: "Scan failed on image #${idx + 1}"
+                            continue
+                        }
+                        successCount++
+                        if (res.supplier.isNotBlank()) suppliers.add(res.supplier.trim())
+                        if (firstDate.isBlank() && res.purchase_date.isNotBlank()) firstDate = res.purchase_date
+                        sumReceiptTotal += res.receipt_total
+                        sumCalcTotal += res.calculated_total
+                        allItems.addAll(res.items)
+                    } catch (e: Exception) {
+                        lastError = extractApiError(e)
+                    }
+                }
+
+                if (successCount == 0) {
+                    Toast.makeText(this@MainActivity, "Scan error: ${lastError ?: "Failed to scan receipt"}", Toast.LENGTH_LONG).show()
                     return@launch
                 }
-                showReceiptReviewDialog(res)
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "Scan error: ${extractApiError(e)}", Toast.LENGTH_LONG).show()
+                if (lastError != null && successCount < totalCount) {
+                    Toast.makeText(this@MainActivity, "Scanned $successCount/$totalCount images (warning: $lastError)", Toast.LENGTH_LONG).show()
+                }
+
+                val combined = ScanReceiptResponse(
+                    success = true,
+                    supplier = suppliers.joinToString(", "),
+                    purchase_date = firstDate,
+                    receipt_total = sumReceiptTotal,
+                    calculated_total = sumCalcTotal,
+                    items = allItems
+                )
+                showReceiptReviewDialog(combined, successCount)
             } finally {
                 binding.swipeRefresh.isRefreshing = false
             }
         }
     }
 
-    private fun showReceiptReviewDialog(res: ScanReceiptResponse) {
-        val lines = res.items.joinToString("\n") {
-            val name = if (it.is_matched) it.matched_product_name else "${it.extracted_name} (NEW)"
-            "• $name: ${it.qty} x ${money(it.unit_price)} = ${money(it.total)}"
+    private fun showReceiptReviewDialog(res: ScanReceiptResponse, imageCount: Int = 1) {
+        val lines = if (res.items.isEmpty()) {
+            "(No line items extracted)"
+        } else {
+            res.items.joinToString("\n") {
+                val name = if (it.is_matched) it.matched_product_name else "${it.extracted_name} (NEW)"
+                "• $name: ${it.qty} x ${money(it.unit_price)} = ${money(it.total)}"
+            }
         }
-        val msg = "Supplier: ${res.supplier.ifBlank { "Unknown" }}\n" +
-            "Date: ${res.purchase_date}\n" +
+        val headerNote = if (imageCount > 1) "Scanned $imageCount receipt photos\n" else ""
+        val msg = "${headerNote}Supplier: ${res.supplier.ifBlank { "Unknown" }}\n" +
+            "Date: ${res.purchase_date.ifBlank { "Today" }}\n" +
             "Receipt Total: ${money(res.receipt_total)}\n" +
             "Calculated Total: ${money(res.calculated_total)}\n\n" +
             lines
@@ -225,7 +315,7 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { addView(container) }
 
         AlertDialog.Builder(this)
-            .setTitle("Review Extracted Purchases")
+            .setTitle("Review Extracted Purchases (${res.items.size} items)")
             .setView(scroll)
             .setPositiveButton("Confirm & Save") { _, _ ->
                 saveScannedBatch(res, if (chkPaidCash.isChecked) 1 else 0)
