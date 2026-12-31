@@ -3653,6 +3653,18 @@ class EditPurchaseDialog(QDialog):
                 self._calc_in_progress = False
                 self.calc_bp()
 
+    def toggle_receive_stock(self, checked: bool):
+        if hasattr(self, "receive_stock_group"):
+            self.receive_stock_group.setVisible(checked)
+            self.content.adjustSize()
+            if checked and hasattr(self, "product"):
+                self.product.setFocus()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if hasattr(self, "btn_add_purchase") and self.btn_add_purchase.isChecked():
+            self.btn_add_purchase.setChecked(False)
+
     def update_paid_button_style(self):
         if self.btn_paid_from_cash.isChecked():
             self.btn_paid_from_cash.setText("✅ Paid with Money in Hand: YES (Counts in Daily Sales)")
@@ -3863,6 +3875,15 @@ class Purchases(QWidget):
         self.btn_scan_receipt.clicked.connect(self.open_scan_receipt_dialog)
         hdr_row.addWidget(self.btn_scan_receipt, 0, Qt.AlignVCenter)
 
+        self.btn_add_purchase = QPushButton("➕ Add Purchase")
+        self.btn_add_purchase.setObjectName("secondaryBtn")
+        self.btn_add_purchase.setCheckable(True)
+        self.btn_add_purchase.setChecked(False)
+        self.btn_add_purchase.setCursor(Qt.PointingHandCursor)
+        self.btn_add_purchase.setToolTip("Show or hide the Receive Stock / Purchase Batch form")
+        self.btn_add_purchase.toggled.connect(self.toggle_receive_stock)
+        hdr_row.addWidget(self.btn_add_purchase, 0, Qt.AlignVCenter)
+
         self.btn_top_add_stock = QPushButton("➕ Add Stock")
         self.btn_top_add_stock.setObjectName("primaryBtn")
         self.btn_top_add_stock.setCursor(Qt.PointingHandCursor)
@@ -3887,6 +3908,7 @@ class Purchases(QWidget):
         layout.addWidget(self.purchases_chart)
 
         g = QGroupBox("Receive Stock / Purchase Batch")
+        self.receive_stock_group = g
         form_layout = QVBoxLayout(g)
         form_layout.setContentsMargins(12, 14, 12, 12)
         form_layout.setSpacing(10)
@@ -4158,6 +4180,7 @@ class Purchases(QWidget):
 
         form_layout.addLayout(action_btn_row)
 
+        self.receive_stock_group.hide()
         layout.addWidget(g)
 
         self.t = PageTable(0, 9)
@@ -4209,6 +4232,18 @@ class Purchases(QWidget):
         self.setTabOrder(self.btn_paid_from_cash, save)
 
         self.load_products()
+
+    def toggle_receive_stock(self, checked: bool):
+        if hasattr(self, "receive_stock_group"):
+            self.receive_stock_group.setVisible(checked)
+            self.content.adjustSize()
+            if checked and hasattr(self, "product"):
+                self.product.setFocus()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if hasattr(self, "btn_add_purchase") and self.btn_add_purchase.isChecked():
+            self.btn_add_purchase.setChecked(False)
 
     def update_paid_button_style(self):
         if hasattr(self, "btn_paid_from_cash"):
