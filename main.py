@@ -4659,18 +4659,14 @@ class Purchases(QWidget):
                 )
                 self.graph_filter_bar.show()
 
-            self.t.setColumnCount(10)
+            self.t.setRowCount(0)
+            self.t.setColumnCount(5)
             self.t.setHorizontalHeaderLabels([
-                "Date", "Product", "Batch Total", "Unit Price (BP)",
-                "Profit / Unit", "Total Batch Profit",
-                "Quantity (Units & Packs)", "SP / Piece", "Supplier", "Paid From"
+                "Date", "Product", "Batch Total", "Profit / Unit", "Profit / Batch"
             ])
             self.t.setRowCount(len(filtered))
             for i, r in enumerate(filtered):
-                unit = r["pack_size"] if r["pack_size"] and r["pack_size"] > 0 else 1
                 qty_val = float(r["qty"] or 0)
-                qty_str = f"{qty_val:g} ({qty_val/unit:g} pk)" if unit > 1 else f"{qty_val:g} units"
-
                 sp_v = float(r["sp"] or 0)
                 bp_v = float(r["bp"] or 0)
                 tot_v = float(r["total"] or 0)
@@ -4688,52 +4684,32 @@ class Purchases(QWidget):
                         return f"-{money(abs(val))}"
                     return money(0.0)
 
-                paid_cash = bool(r["paid_from_cash"]) if "paid_from_cash" in r.keys() else False
+                def _make_profit_lbl(val):
+                    col_hex = "#16a34a" if val > 0 else ("#dc2626" if val < 0 else "#64748b")
+                    lbl = QLabel(_fmt_profit(val))
+                    lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    lbl.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                    lbl.setStyleSheet(f"color: {col_hex}; font-weight: 700; background: transparent; padding: 0 12px;")
+                    return lbl
+
                 vals = [
                     r["purchase_date"],
                     r["name"],
                     money(tot_v),
-                    money(bp_v),
-                    _fmt_profit(unit_profit),
-                    _fmt_profit(batch_profit),
-                    qty_str,
-                    money(sp_v),
-                    r["supplier"] or "-",
-                    "💵 Money in Hand" if paid_cash else "—",
+                    "",
+                    "",
                 ]
                 for j, v in enumerate(vals):
                     item = QTableWidgetItem(str(v))
                     if j == 0:
                         item.setData(Qt.UserRole, r["id"])
-                    if j in [2, 3, 4, 5, 7]:
-                        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                    elif j in [0, 6, 9]:
                         item.setTextAlignment(Qt.AlignCenter)
-                    if j == 4:
-                        if unit_profit > 0:
-                            item.setForeground(QColor("#15803d"))
-                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
-                        elif unit_profit < 0:
-                            item.setForeground(QColor("#dc2626"))
-                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
-                        else:
-                            item.setForeground(QColor("#64748b"))
-                    elif j == 5:
-                        if batch_profit > 0:
-                            item.setForeground(QColor("#15803d"))
-                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
-                        elif batch_profit < 0:
-                            item.setForeground(QColor("#dc2626"))
-                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
-                        else:
-                            item.setForeground(QColor("#64748b"))
-                    elif j == 9:
-                        if paid_cash:
-                            item.setForeground(QColor("#047857"))
-                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
-                        else:
-                            item.setForeground(QColor("#94a3b8"))
+                    elif j == 2:
+                        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                     self.t.setItem(i, j, item)
+
+                self.t.setCellWidget(i, 3, _make_profit_lbl(unit_profit))
+                self.t.setCellWidget(i, 4, _make_profit_lbl(batch_profit))
 
             self.t.fit_to_content()
             self.content.adjustSize()
@@ -4742,6 +4718,7 @@ class Purchases(QWidget):
         if hasattr(self, "graph_filter_bar"):
             self.graph_filter_bar.hide()
 
+        self.t.setRowCount(0)
         self.t.setColumnCount(9)
         self.t.setHorizontalHeaderLabels(["Date", "Product", "Batch Total", "Quantity (Units & Packs)", "SP / Piece", "BP / Piece", "Supplier", "Paid From", "Receipt"])
         self.t.setRowCount(len(filtered))
