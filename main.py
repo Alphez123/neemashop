@@ -3763,9 +3763,24 @@ class PurchasesProfitChartWidget(QWidget):
         chart_w = max(10, w - pad_l - pad_r)
         chart_h = max(10, h - pad_t - pad_b)
 
-        max_val = max((p + pr for _, p, pr in self.data), default=1.0)
-        if max_val <= 0:
-            max_val = 1.0
+        import math
+        raw_max = max((p + pr for _, p, pr in self.data), default=1.0)
+        if raw_max <= 0:
+            raw_max = 1.0
+
+        if raw_max <= 5000:
+            tick_step = 1000
+        elif raw_max <= 15000:
+            tick_step = 5000
+        elif raw_max <= 120000:
+            tick_step = 10000
+        elif raw_max <= 250000:
+            tick_step = 20000
+        else:
+            tick_step = 50000
+
+        num_steps = max(1, int(math.ceil(raw_max / tick_step)))
+        max_val = float(num_steps * tick_step)
 
         # Legend
         painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
@@ -3775,12 +3790,12 @@ class PurchasesProfitChartWidget(QWidget):
         painter.fillRect(pad_l + 125, 6, 12, 12, QColor("#16a34a"))
         painter.drawText(pad_l + 141, 16, "Profit (KSh)")
 
-        # Y-axis grid lines and amount labels
+        # Y-axis grid lines and round amount labels (0, 10,000, 20,000, ...)
         painter.setFont(QFont("Segoe UI", 7))
-        for step in range(5):
-            frac = step / 4.0
+        for step in range(num_steps + 1):
+            frac = step / float(num_steps)
             y_tick = int(pad_t + chart_h - frac * chart_h)
-            val_tick = max_val * frac
+            val_tick = step * tick_step
             painter.setPen(QColor("#e2e8f0") if step > 0 else QColor("#cbd5e1"))
             painter.drawLine(pad_l, y_tick, pad_l + chart_w, y_tick)
             painter.setPen(QColor("#64748b"))
