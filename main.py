@@ -6,7 +6,7 @@ from pathlib import Path
 import base64
 import urllib.request
 import urllib.error
-from PySide6.QtCore import Qt, QDate, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer, QUrl, QFileSystemWatcher, QThread, Signal
+from PySide6.QtCore import Qt, QDate, QRectF, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer, QUrl, QFileSystemWatcher, QThread, Signal
 from PySide6.QtGui import QFont, QColor, QKeySequence, QShortcut, QPalette, QPixmap, QDesktopServices, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -3688,11 +3688,16 @@ class EditPurchaseDialog(QDialog):
 
 class PurchasesProfitChartWidget(QWidget):
     """Stacked bar chart: Blue = Purchase Amount (KSh), Green top section = Expected Profit (KSh)."""
+    date_clicked = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.data = []  # list of (label, purchase_total, profit_total)
+        self.selected_date = None
+        self._bar_rects = []  # list of (QRectF, date_str)
         self.setMinimumHeight(230)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Click any day bar to view purchases & profit breakdown for that day (click again to clear)")
 
     def set_data(self, rows):
         # Aggregate by date ascending (up to last 14 days for readability)
@@ -3710,13 +3715,27 @@ class PurchasesProfitChartWidget(QWidget):
             by_date[dt][1] += profit
         sorted_dates = sorted(by_date.keys())[-14:]
         self.data = [(d, by_date[d][0], by_date[d][1]) for d in sorted_dates]
+        if self.selected_date and all(d != self.selected_date for d, _, _ in self.data):
+            self.selected_date = None
         self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            pos = event.position()
+            for rect, dt in self._bar_rects:
+                if rect.contains(pos):
+                    self.selected_date = None if self.selected_date == dt else dt
+                    self.update()
+                    self.date_clicked.emit(self.selected_date or "")
+                    return
+        super().mousePressEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
         painter.fillRect(0, 0, w, h, QColor("#ffffff"))
+        self._bar_rects = []
 
         if not self.data:
             painter.setPen(QColor("#64748b"))
@@ -3768,6 +3787,13 @@ class PurchasesProfitChartWidget(QWidget):
             x = pad_l + i * slot_w + (slot_w - bar_w) / 2.0
             y_base = pad_t + chart_h
 
+            hit_rect = QRectF(pad_l + i * slot_w, pad_t, slot_w, chart_h + pad_b)
+            self._bar_rects.append((hit_rect, label))
+
+            is_sel = (self.selected_date == label)
+            if is_sel:
+                painter.fillRect(QRectF(x - 5, pad_t, bar_w + 10, chart_h + 22), QColor("#eef2ff"))
+
             # Blue purchase bar
             if pur_h > 0:
                 painter.fillRect(int(x), int(y_base - pur_h), int(bar_w), int(pur_h), QColor("#2563eb"))
@@ -3787,9 +3813,13 @@ class PurchasesProfitChartWidget(QWidget):
                 painter.setPen(QColor("#15803d"))
                 painter.drawText(int(x - 10), int(gy - 16), int(bar_w + 20), 15, Qt.AlignCenter, txt)
 
+            if is_sel and total_h > 0:
+                painter.setPen(QPen(QColor("#1e1b4b"), 2))
+                painter.drawRect(int(x - 1), int(y_base - total_h - 1), int(bar_w + 2), int(total_h + 2))
+
             # X-axis date label
-            painter.setFont(QFont("Segoe UI", 7))
-            painter.setPen(QColor("#475569"))
+            painter.setFont(QFont("Segoe UI", 7, QFont.Bold if is_sel else QFont.Normal))
+            painter.setPen(QColor("#4338ca") if is_sel else QColor("#475569"))
             short_lbl = label[-5:] if len(label) >= 5 else label
             painter.drawText(int(x - 6), int(y_base + 4), int(bar_w + 12), 20, Qt.AlignCenter, short_lbl)
 
@@ -3800,6 +3830,7 @@ class Purchases(QWidget):
         self.main = main
         self._calc_in_progress = False
         self.unit_val = 1
+        self._graph_selected_date = None
         self.build()
         self.refresh()
 
@@ -3852,6 +3883,7 @@ class Purchases(QWidget):
         layout.addLayout(cards_grid)
 
         self.purchases_chart = PurchasesProfitChartWidget(self)
+        self.purchases_chart.date_clicked.connect(self.on_graph_date_clicked)
         layout.addWidget(self.purchases_chart)
 
         g = QGroupBox("Receive Stock / Purchase Batch")
@@ -4284,6 +4316,27 @@ class Purchases(QWidget):
         self.t.setContextMenuPolicy(Qt.CustomContextMenu)
         self.t.customContextMenuRequested.connect(self.on_context_menu)
 
+        self.graph_filter_bar = QFrame()
+        self.graph_filter_bar.setStyleSheet(
+            "QFrame { background: #eef2ff; border: 1.5px solid #c7d2fe; border-radius: 8px; padding: 6px 12px; }"
+        )
+        gf_lay = QHBoxLayout(self.graph_filter_bar)
+        gf_lay.setContentsMargins(6, 4, 6, 4)
+        self.lbl_graph_filter = QLabel("")
+        self.lbl_graph_filter.setStyleSheet(
+            "color: #1e1b4b; font-size: 13px; font-weight: 700; border: none; background: transparent;"
+        )
+        gf_lay.addWidget(self.lbl_graph_filter, 1)
+        self.btn_clear_graph_filter = QPushButton("✕ Show All Purchases")
+        self.btn_clear_graph_filter.setCursor(Qt.PointingHandCursor)
+        self.btn_clear_graph_filter.setStyleSheet(
+            "background: #ffffff; color: #4338ca; border: 1px solid #c7d2fe; border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 700;"
+        )
+        self.btn_clear_graph_filter.clicked.connect(self.clear_graph_date)
+        gf_lay.addWidget(self.btn_clear_graph_filter)
+        self.graph_filter_bar.hide()
+        layout.addWidget(self.graph_filter_bar)
+
         layout.addWidget(self.t)
 
         self.scroll.setWidget(self.content)
@@ -4633,9 +4686,21 @@ class Purchases(QWidget):
             self.purchases_to.blockSignals(False)
             self.filter_table()
 
+    def on_graph_date_clicked(self, date_str: str):
+        self._graph_selected_date = date_str.strip() or None
+        self.filter_table()
+
+    def clear_graph_date(self):
+        self._graph_selected_date = None
+        if hasattr(self, "purchases_chart"):
+            self.purchases_chart.selected_date = None
+            self.purchases_chart.update()
+        self.filter_table()
+
     def filter_table(self):
         q = self.search.text().lower().strip() if hasattr(self, "search") else ""
         rows = getattr(self, "_all_purchases", [])
+        graph_dt = getattr(self, "_graph_selected_date", None)
 
         from_str = self.purchases_from.date().toString("yyyy-MM-dd") if hasattr(self, "purchases_from") else None
         to_str = self.purchases_to.date().toString("yyyy-MM-dd") if hasattr(self, "purchases_to") else None
@@ -4645,10 +4710,14 @@ class Purchases(QWidget):
         filtered = []
         for r in rows:
             p_date = str(r["purchase_date"] or "")
-            if from_str and p_date < from_str:
-                continue
-            if to_str and p_date > to_str:
-                continue
+            if graph_dt:
+                if p_date != graph_dt:
+                    continue
+            else:
+                if from_str and p_date < from_str:
+                    continue
+                if to_str and p_date > to_str:
+                    continue
             if q and (q not in (r["name"] or "").lower() and q not in (r["supplier"] or "").lower() and q not in p_date.lower()):
                 continue
             filtered.append(r)
@@ -4657,29 +4726,134 @@ class Purchases(QWidget):
         total_units_filtered = sum(r["qty"] for r in filtered if r["qty"])
 
         if hasattr(self, "lbl_purchases_period_info"):
-            if from_str and to_str and from_str == to_str:
-                period_desc = f"on <b>{from_disp}</b>"
-                avg_str = ""
+            if graph_dt:
+                g_disp = datetime.strptime(graph_dt, "%Y-%m-%d").strftime("%d/%m/%Y")
+                self.lbl_purchases_period_info.setText(
+                    f"Showing stock bought on <b>{g_disp}</b> (graph bar selected) • Total: <b>{money(total_filtered)}</b> ({len(filtered)} batches, {total_units_filtered:g} units)"
+                )
             else:
-                period_desc = f"from <b>{from_disp}</b> to <b>{to_disp}</b>"
-                avg_str = ""
-                if from_str and to_str:
-                    eff_from = from_str
-                    if from_str == "2020-01-01" and filtered:
-                        dates_in_filtered = [str(r["purchase_date"] or "")[:10] for r in filtered if r["purchase_date"]]
-                        if dates_in_filtered:
-                            eff_from = min(dates_in_filtered)
-                    d1 = date.fromisoformat(eff_from)
-                    d2 = date.fromisoformat(to_str)
-                    period_days = max(1, (d2 - d1).days + 1)
-                    avg_per_day = total_filtered / period_days
-                    avg_str = f" • Avg/Day: <b>{money(avg_per_day)}</b>"
-            self.lbl_purchases_period_info.setText(
-                f"Showing stock bought {period_desc} • Total: <b>{money(total_filtered)}</b>{avg_str} ({len(filtered)} batches, {total_units_filtered:g} units)"
-            )
+                if from_str and to_str and from_str == to_str:
+                    period_desc = f"on <b>{from_disp}</b>"
+                    avg_str = ""
+                else:
+                    period_desc = f"from <b>{from_disp}</b> to <b>{to_disp}</b>"
+                    avg_str = ""
+                    if from_str and to_str:
+                        eff_from = from_str
+                        if from_str == "2020-01-01" and filtered:
+                            dates_in_filtered = [str(r["purchase_date"] or "")[:10] for r in filtered if r["purchase_date"]]
+                            if dates_in_filtered:
+                                eff_from = min(dates_in_filtered)
+                        d1 = date.fromisoformat(eff_from)
+                        d2 = date.fromisoformat(to_str)
+                        period_days = max(1, (d2 - d1).days + 1)
+                        avg_per_day = total_filtered / period_days
+                        avg_str = f" • Avg/Day: <b>{money(avg_per_day)}</b>"
+                self.lbl_purchases_period_info.setText(
+                    f"Showing stock bought {period_desc} • Total: <b>{money(total_filtered)}</b>{avg_str} ({len(filtered)} batches, {total_units_filtered:g} units)"
+                )
 
+        if graph_dt:
+            total_profit_filtered = 0.0
+            for r in filtered:
+                sp_v = float(r["sp"] or 0)
+                bp_v = float(r["bp"] or 0)
+                qty_v = float(r["qty"] or 0)
+                tot_v = float(r["total"] or 0)
+                if sp_v > 0:
+                    total_profit_filtered += ((sp_v * qty_v) - tot_v) if tot_v > 0 else ((sp_v - bp_v) * qty_v)
 
+            if hasattr(self, "graph_filter_bar"):
+                self.lbl_graph_filter.setText(
+                    f"📊 Purchases on {graph_dt} • {len(filtered)} batch(es) • Total: {money(total_filtered)} • Batch Profit: {money(total_profit_filtered)}"
+                )
+                self.graph_filter_bar.show()
 
+            self.t.setColumnCount(10)
+            self.t.setHorizontalHeaderLabels([
+                "Date", "Product", "Batch Total", "Unit Price (BP)",
+                "Profit / Unit", "Total Batch Profit",
+                "Quantity (Units & Packs)", "SP / Piece", "Supplier", "Paid From"
+            ])
+            self.t.setRowCount(len(filtered))
+            for i, r in enumerate(filtered):
+                unit = r["pack_size"] if r["pack_size"] and r["pack_size"] > 0 else 1
+                qty_val = float(r["qty"] or 0)
+                qty_str = f"{qty_val:g} ({qty_val/unit:g} pk)" if unit > 1 else f"{qty_val:g} units"
+
+                sp_v = float(r["sp"] or 0)
+                bp_v = float(r["bp"] or 0)
+                tot_v = float(r["total"] or 0)
+                if sp_v > 0:
+                    unit_profit = sp_v - bp_v
+                    batch_profit = ((sp_v * qty_val) - tot_v) if tot_v > 0 else (unit_profit * qty_val)
+                else:
+                    unit_profit = 0.0
+                    batch_profit = 0.0
+
+                def _fmt_profit(val):
+                    if val > 0:
+                        return f"+{money(val)}"
+                    if val < 0:
+                        return f"-{money(abs(val))}"
+                    return money(0.0)
+
+                paid_cash = bool(r["paid_from_cash"]) if "paid_from_cash" in r.keys() else False
+                vals = [
+                    r["purchase_date"],
+                    r["name"],
+                    money(tot_v),
+                    money(bp_v),
+                    _fmt_profit(unit_profit),
+                    _fmt_profit(batch_profit),
+                    qty_str,
+                    money(sp_v),
+                    r["supplier"] or "-",
+                    "💵 Money in Hand" if paid_cash else "—",
+                ]
+                for j, v in enumerate(vals):
+                    item = QTableWidgetItem(str(v))
+                    if j == 0:
+                        item.setData(Qt.UserRole, r["id"])
+                    if j in [2, 3, 4, 5, 7]:
+                        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    elif j in [0, 6, 9]:
+                        item.setTextAlignment(Qt.AlignCenter)
+                    if j == 4:
+                        if unit_profit > 0:
+                            item.setForeground(QColor("#15803d"))
+                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                        elif unit_profit < 0:
+                            item.setForeground(QColor("#dc2626"))
+                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                        else:
+                            item.setForeground(QColor("#64748b"))
+                    elif j == 5:
+                        if batch_profit > 0:
+                            item.setForeground(QColor("#15803d"))
+                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                        elif batch_profit < 0:
+                            item.setForeground(QColor("#dc2626"))
+                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                        else:
+                            item.setForeground(QColor("#64748b"))
+                    elif j == 9:
+                        if paid_cash:
+                            item.setForeground(QColor("#047857"))
+                            item.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                        else:
+                            item.setForeground(QColor("#94a3b8"))
+                    self.t.setItem(i, j, item)
+
+            self.t.fit_to_content()
+            self.content.adjustSize()
+            return
+
+        if hasattr(self, "graph_filter_bar"):
+            self.graph_filter_bar.hide()
+
+        self.t.setColumnCount(9)
+        self.t.setHorizontalHeaderLabels(["Date", "Product", "Batch Total", "Quantity (Units & Packs)", "SP / Piece", "BP / Piece", "Supplier", "Paid From", "Receipt"])
         self.t.setRowCount(len(filtered))
         for i, r in enumerate(filtered):
             unit = r["pack_size"] if r["pack_size"] and r["pack_size"] > 0 else 1
