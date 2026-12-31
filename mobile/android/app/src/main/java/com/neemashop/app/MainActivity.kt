@@ -19,6 +19,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -80,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -368,14 +370,14 @@ class MainActivity : AppCompatActivity() {
                 binding.tvTotalProducts.text = "${summary.total_products} items"
 
                 val rows = when (currentTab) {
-                    0 -> api.getSales().map {
+                    0 -> api.getSales().sales.map {
                         DisplayRow(it.sales_date, "Cash: ${money(it.cash)} • M-Pesa: ${money(it.mpesa)}", money(it.total))
                     }
-                    1 -> api.getPurchases().map {
+                    1 -> api.getPurchases().purchases.map {
                         val src = if (it.paid_from_cash == 1) "Daily Sales" else "Collected Money"
                         DisplayRow(it.product_name.ifBlank { "Purchase #${it.id}" }, "${it.purchase_date} • Qty ${it.qty} • $src", money(it.total))
                     }
-                    else -> api.getProducts().map {
+                    else -> api.getProducts().products.map {
                         DisplayRow(it.name, "${it.category.ifBlank { "General" }} • Stock: ${it.stock}", money(it.sp))
                     }
                 }

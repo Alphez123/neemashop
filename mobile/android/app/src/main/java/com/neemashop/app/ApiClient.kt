@@ -1,6 +1,7 @@
 package com.neemashop.app
 
 import android.content.Context
+import com.google.gson.annotations.SerializedName
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -13,12 +14,14 @@ import java.util.concurrent.TimeUnit
 
 data class SummaryResponse(
     val total_sales: Double = 0.0,
+    @SerializedName("total_stock_bought_cash")
     val total_purchases: Double = 0.0,
     val total_products: Int = 0,
     val stock_value: Double = 0.0
 )
 
 data class SaleItem(
+    @SerializedName("date")
     val sales_date: String = "",
     val cash: Double = 0.0,
     val mpesa: Double = 0.0,
@@ -26,14 +29,26 @@ data class SaleItem(
     val total: Double = 0.0
 )
 
+data class SalesResponse(
+    val success: Boolean = false,
+    val sales: List<SaleItem> = emptyList()
+)
+
 data class PurchaseItem(
     val id: Int = 0,
+    @SerializedName("date")
     val purchase_date: String = "",
+    @SerializedName("item")
     val product_name: String = "",
     val qty: Double = 0.0,
     val bp: Double = 0.0,
     val total: Double = 0.0,
     val paid_from_cash: Int = 0
+)
+
+data class PurchasesResponse(
+    val success: Boolean = false,
+    val purchases: List<PurchaseItem> = emptyList()
 )
 
 data class ProductItem(
@@ -43,6 +58,11 @@ data class ProductItem(
     val bp: Double = 0.0,
     val sp: Double = 0.0,
     val stock: Double = 0.0
+)
+
+data class ProductsResponse(
+    val success: Boolean = false,
+    val products: List<ProductItem> = emptyList()
 )
 
 data class ScannedItem(
@@ -98,13 +118,13 @@ interface NeemaApiService {
     suspend fun getSummary(): SummaryResponse
 
     @GET("api/sales")
-    suspend fun getSales(@Query("limit") limit: Int = 50): List<SaleItem>
+    suspend fun getSales(@Query("limit") limit: Int = 50): SalesResponse
 
     @GET("api/purchases")
-    suspend fun getPurchases(@Query("limit") limit: Int = 50): List<PurchaseItem>
+    suspend fun getPurchases(@Query("limit") limit: Int = 50): PurchasesResponse
 
     @GET("api/products")
-    suspend fun getProducts(): List<ProductItem>
+    suspend fun getProducts(): ProductsResponse
 
     @POST("api/receipts/scan")
     suspend fun scanReceipt(
