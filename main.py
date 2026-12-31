@@ -3711,11 +3711,14 @@ class PurchasesProfitChartWidget(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Click any day bar to view purchases & profit breakdown for that day (click again to clear)")
 
-    def set_data(self, rows):
-        # Aggregate by date ascending (up to last 14 days for readability)
+    def set_data(self, rows, from_date: str | None = None, to_date: str | None = None):
         by_date = {}
         for r in rows:
             dt = str(r["purchase_date"] or "")
+            if from_date and dt < from_date:
+                continue
+            if to_date and dt > to_date:
+                continue
             tot = float(r["total"] or 0)
             qty = float(r["qty"] or 0)
             bp = float(r["bp"] or 0)
@@ -3725,7 +3728,9 @@ class PurchasesProfitChartWidget(QWidget):
                 by_date[dt] = [0.0, 0.0]
             by_date[dt][0] += tot
             by_date[dt][1] += profit
-        sorted_dates = sorted(by_date.keys())[-14:]
+        sorted_dates = sorted(by_date.keys())
+        if not from_date and not to_date:
+            sorted_dates = sorted_dates[-14:]
         self.data = [(d, by_date[d][0], by_date[d][1]) for d in sorted_dates]
         if self.selected_date and all(d != self.selected_date for d, _, _ in self.data):
             self.selected_date = None
@@ -3788,7 +3793,8 @@ class PurchasesProfitChartWidget(QWidget):
 
         n = len(self.data)
         slot_w = chart_w / max(1, n)
-        bar_w = max(10.0, min(48.0, slot_w * 0.62))
+        bar_w = max(6.0, min(48.0, slot_w * 0.62))
+        label_step = max(1, (n + 13) // 14) if n > 16 else 1
 
         for i, (label, pur, prof) in enumerate(self.data):
             combined = pur + prof
@@ -3809,7 +3815,7 @@ class PurchasesProfitChartWidget(QWidget):
             # Blue purchase bar
             if pur_h > 0:
                 painter.fillRect(int(x), int(y_base - pur_h), int(bar_w), int(pur_h), QColor("#2563eb"))
-                if pur_h >= 14:
+                if pur_h >= 14 and bar_w >= 26:
                     painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
                     painter.setPen(QColor("#ffffff"))
                     painter.drawText(int(x - 4), int(y_base - pur_h), int(bar_w + 8), int(pur_h), Qt.AlignCenter, f"{pur:,.0f}")
@@ -3819,21 +3825,23 @@ class PurchasesProfitChartWidget(QWidget):
                 gy = y_base - pur_h - prof_h
                 painter.fillRect(int(x), int(gy), int(bar_w), int(prof_h), QColor("#16a34a"))
 
-                # Show profit amount above the green bar
-                txt = f"{prof:,.0f}"
-                painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
-                painter.setPen(QColor("#15803d"))
-                painter.drawText(int(x - 10), int(gy - 16), int(bar_w + 20), 15, Qt.AlignCenter, txt)
+                # Show profit amount above the green bar when bars aren't overcrowded
+                if slot_w >= 26 or is_sel:
+                    txt = f"{prof:,.0f}"
+                    painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+                    painter.setPen(QColor("#15803d"))
+                    painter.drawText(int(x - 10), int(gy - 16), int(bar_w + 20), 15, Qt.AlignCenter, txt)
 
             if is_sel and total_h > 0:
                 painter.setPen(QPen(QColor("#1e1b4b"), 2))
                 painter.drawRect(int(x - 1), int(y_base - total_h - 1), int(bar_w + 2), int(total_h + 2))
 
             # X-axis date label
-            painter.setFont(QFont("Segoe UI", 7, QFont.Bold if is_sel else QFont.Normal))
-            painter.setPen(QColor("#4338ca") if is_sel else QColor("#475569"))
-            short_lbl = label[-5:] if len(label) >= 5 else label
-            painter.drawText(int(x - 6), int(y_base + 4), int(bar_w + 12), 20, Qt.AlignCenter, short_lbl)
+            if i % label_step == 0 or is_sel:
+                painter.setFont(QFont("Segoe UI", 7, QFont.Bold if is_sel else QFont.Normal))
+                painter.setPen(QColor("#4338ca") if is_sel else QColor("#475569"))
+                short_lbl = label[-5:] if len(label) >= 5 else label
+                painter.drawText(int(x - 10), int(y_base + 4), int(bar_w + 20), 20, Qt.AlignCenter, short_lbl)
 
 
 class Purchases(QWidget):
@@ -3902,6 +3910,54 @@ class Purchases(QWidget):
         cards_grid.addWidget(self.card_total_bought, 0, 0)
         cards_grid.addWidget(self.card_total_batches, 0, 1)
         layout.addLayout(cards_grid)
+
+        chart_ctrl_bar = QFrame()
+        chart_ctrl_bar.setStyleSheet(
+            "QFrame { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 10px; }"
+        )
+        cc_lay = QHBoxLayout(chart_ctrl_bar)
+        cc_lay.setContentsMargins(6, 4, 6, 4)
+        cc_lay.setSpacing(8)
+
+        lbl_g_dates = QLabel("📅 <b>Graph Dates:</b>")
+        lbl_g_dates.setStyleSheet("font-size: 12px; color: #1e293b; border: none; background: transparent;")
+        cc_lay.addWidget(lbl_g_dates)
+
+        lbl_cf = QLabel("From:")
+        lbl_cf.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600; border: none; background: transparent;")
+        cc_lay.addWidget(lbl_cf)
+        self.chart_from = QDateEdit(QDate.currentDate().addDays(-14))
+        self.chart_from.setCalendarPopup(True)
+        self.chart_from.setDisplayFormat("dd/MM/yyyy")
+        self.chart_from.setFixedWidth(120)
+        self.chart_from.dateChanged.connect(self.update_chart)
+        cc_lay.addWidget(self.chart_from)
+
+        lbl_ct = QLabel("To:")
+        lbl_ct.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600; border: none; background: transparent;")
+        cc_lay.addWidget(lbl_ct)
+        self.chart_to = QDateEdit(QDate.currentDate())
+        self.chart_to.setCalendarPopup(True)
+        self.chart_to.setDisplayFormat("dd/MM/yyyy")
+        self.chart_to.setFixedWidth(120)
+        self.chart_to.dateChanged.connect(self.update_chart)
+        cc_lay.addWidget(self.chart_to)
+
+        btn_chart_14d = QPushButton("↺ Last 14 Days")
+        btn_chart_14d.setObjectName("secondaryBtn")
+        btn_chart_14d.setCursor(Qt.PointingHandCursor)
+        btn_chart_14d.setStyleSheet("padding: 4px 10px; font-size: 11px; font-weight: 600;")
+        btn_chart_14d.clicked.connect(self.set_chart_last_14_days)
+        cc_lay.addWidget(btn_chart_14d)
+
+        btn_chart_all = QPushButton("🌐 All Dates")
+        btn_chart_all.setObjectName("secondaryBtn")
+        btn_chart_all.setCursor(Qt.PointingHandCursor)
+        btn_chart_all.setStyleSheet("padding: 4px 10px; font-size: 11px; font-weight: 600;")
+        btn_chart_all.clicked.connect(self.set_chart_all_dates)
+        cc_lay.addWidget(btn_chart_all)
+        cc_lay.addStretch()
+        layout.addWidget(chart_ctrl_bar)
 
         self.purchases_chart = PurchasesProfitChartWidget(self)
         self.purchases_chart.date_clicked.connect(self.on_graph_date_clicked)
@@ -4547,10 +4603,54 @@ class Purchases(QWidget):
             self.card_total_batches.value.setText(f"{total_batches_all} Batches")
             self.card_total_batches.badge_lbl.setText("Recorded")
 
-        if hasattr(self, "purchases_chart"):
-            self.purchases_chart.set_data(self._all_purchases)
+        self.update_chart()
 
         self.filter_table()
+
+    def update_chart(self):
+        if not hasattr(self, "purchases_chart"):
+            return
+        rows = getattr(self, "_all_purchases", [])
+        if hasattr(self, "chart_from") and hasattr(self, "chart_to"):
+            d_from = self.chart_from.date().toString("yyyy-MM-dd")
+            d_to = self.chart_to.date().toString("yyyy-MM-dd")
+            if d_from > d_to:
+                d_from, d_to = d_to, d_from
+            self.purchases_chart.set_data(rows, d_from, d_to)
+        else:
+            self.purchases_chart.set_data(rows)
+
+        if self._graph_selected_date and self.purchases_chart.selected_date is None:
+            self._graph_selected_date = None
+            self.filter_table()
+
+    def set_chart_last_14_days(self):
+        if hasattr(self, "chart_from") and hasattr(self, "chart_to"):
+            self.chart_from.blockSignals(True)
+            self.chart_to.blockSignals(True)
+            self.chart_from.setDate(QDate.currentDate().addDays(-14))
+            self.chart_to.setDate(QDate.currentDate())
+            self.chart_from.blockSignals(False)
+            self.chart_to.blockSignals(False)
+            self.update_chart()
+
+    def set_chart_all_dates(self):
+        if hasattr(self, "chart_from") and hasattr(self, "chart_to"):
+            rows = getattr(self, "_all_purchases", [])
+            dates = [str(r["purchase_date"] or "")[:10] for r in rows if r["purchase_date"]]
+            earliest = min(dates) if dates else "2026-10-26"
+            try:
+                d_obj = datetime.strptime(earliest, "%Y-%m-%d").date()
+                q_from = QDate(d_obj.year, d_obj.month, d_obj.day)
+            except Exception:
+                q_from = QDate(2026, 10, 26)
+            self.chart_from.blockSignals(True)
+            self.chart_to.blockSignals(True)
+            self.chart_from.setDate(q_from)
+            self.chart_to.setDate(QDate.currentDate())
+            self.chart_from.blockSignals(False)
+            self.chart_to.blockSignals(False)
+            self.update_chart()
 
     def reset_filter_dates(self):
         if hasattr(self, "purchases_from") and hasattr(self, "purchases_to"):
